@@ -13,7 +13,7 @@ on:
       tag:
         description: "Tag del Release (p. ej. v1.0.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.2.0"
 
 permissions:
   contents: write
@@ -117,6 +117,7 @@ jobs:
           ls -lh descargables
           gh release create "$TAG" descargables/ATVPodcast.apk descargables/ATVPodcast.ipa \
             --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "ATV Podcast $TAG" \
             --notes "Descargables de ATV Podcast $TAG: APK para Android (instalable directo) e IPA sin firma para iPhone/iPad (instalar con AltStore/SideStore)." \
           || gh release upload "$TAG" descargables/ATVPodcast.apk descargables/ATVPodcast.ipa \
