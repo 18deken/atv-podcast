@@ -33,6 +33,14 @@ class PodcastStore extends ChangeNotifier {
   bool loaded = false;
   Directory? _base;
 
+  /// Tema elegido: 'system' | 'light' | 'dark' (persistente).
+  String themeMode = 'system';
+
+  /// Pantalla de bienvenida ya vista. Por defecto true para no
+  /// interrumpir a quien ya usaba la app; load() lo pone en false
+  /// solo cuando no existe archivo previo (primera instalación).
+  bool welcomeSeen = true;
+
   Future<Directory> _dir() async {
     if (_base != null) return _base!;
     _base = _baseDirOverride ?? await getApplicationDocumentsDirectory();
@@ -44,8 +52,12 @@ class PodcastStore extends ChangeNotifier {
   Future<void> load() async {
     try {
       final f = await _file();
-      if (await f.exists()) {
+      if (!await f.exists()) {
+        welcomeSeen = false;
+      } else {
         final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        themeMode = data['themeMode'] as String? ?? 'system';
+        welcomeSeen = data['welcomeSeen'] as bool? ?? true;
         subscriptions
           ..clear()
           ..addAll([
@@ -107,8 +119,18 @@ class PodcastStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _save() async {
+  Future<void> _saveChain = Future.value();
+
+  /// Escrituras serializadas: cambios seguidos no se pisan entre sí.
+  Future<void> _save() {
+    _saveChain = _saveChain.then((_) => _writeFile());
+    return _saveChain;
+  }
+
+  Future<void> _writeFile() async {
     final data = {
+      'themeMode': themeMode,
+      'welcomeSeen': welcomeSeen,
       'subscriptions': [for (final p in subscriptions) p.toJson()],
       'progress': [for (final p in progress.values) p.toJson()],
       'favorites': [for (final e in favoriteEpisodes.values) e.toJson()],
@@ -126,6 +148,28 @@ class PodcastStore extends ChangeNotifier {
     notifyListeners();
     _save();
   }
+
+  // ---------------------------------------------------------- ajustes
+  void setThemeMode(String mode) {
+    if (themeMode == mode) return;
+    themeMode = mode;
+    _changed();
+  }
+
+  void markWelcomeSeen() {
+    if (welcomeSeen) return;
+    welcomeSeen = true;
+    _changed();
+  }
+
+  /// Historial de escucha, lo más reciente primero.
+  List<EpisodeProgress> get history {
+    final list = progress.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return list;
+  }
+
+  bool isInQueue(String episodeId) => queue.any((e) => e.id == episodeId);
 
   // ---------------------------------------------------------- suscripciones
   bool isSubscribed(String feedUrl) =>
@@ -239,7 +283,7 @@ class PodcastStore extends ChangeNotifier {
       final client = http.Client();
       try {
         final req = http.Request('GET', Uri.parse(episode.audioUrl))
-          ..headers['User-Agent'] = 'ATVPodcast/1.0';
+          ..headers['User-Agent'] = 'ATVPodcast/1.1';
         final res = await client.send(req);
         if (res.statusCode != 200) {
           throw Exception('Descarga falló (${res.statusCode})');

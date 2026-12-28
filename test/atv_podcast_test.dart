@@ -6,6 +6,7 @@ import 'package:atv_podcast/player.dart';
 import 'package:atv_podcast/services.dart';
 import 'package:atv_podcast/store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 const sampleFeed = '''
 <?xml version="1.0" encoding="UTF-8"?>
@@ -172,6 +173,40 @@ void main() {
     });
   });
 
+  group('Tema y bienvenida (store)', () {
+    test('tema y bienvenida persisten; historial ordenado', () async {
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_theme');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = PodcastStore(baseDir: dir);
+      await store.load();
+      // Primera instalación: toca ver la bienvenida.
+      expect(store.welcomeSeen, isFalse);
+      expect(store.themeMode, 'system');
+      store.setThemeMode('dark');
+      store.markWelcomeSeen();
+      const ep = Episode(
+        id: 'h1',
+        feedUrl: 'https://a.com/feed',
+        podcastTitle: 'A',
+        title: 'Episodio',
+        audioUrl: 'https://a.com/h1.mp3',
+      );
+      store.saveProgress(
+        ep,
+        const Duration(minutes: 5),
+        const Duration(minutes: 20),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+
+      final reopened = PodcastStore(baseDir: dir);
+      await reopened.load();
+      expect(reopened.themeMode, 'dark');
+      expect(reopened.welcomeSeen, isTrue);
+      expect(reopened.history.single.episode.id, 'h1');
+      expect(reopened.isInQueue('h1'), isFalse);
+    });
+  });
+
   testWidgets('smoke: shell con Inicio/Explorar/Actividad', (tester) async {
     final dir = Directory.systemTemp.createTempSync('atv_podcast_widget');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -183,7 +218,45 @@ void main() {
     expect(find.text('Inicio'), findsOneWidget);
     expect(find.text('Explorar'), findsOneWidget);
     expect(find.text('Actividad'), findsOneWidget);
-    expect(find.text('Buscar podcasts'), findsWidgets);
-    expect(find.text('Episodios nuevos'), findsOneWidget);
+    // Sin suscripciones: estado vacío de favoritos con logo.
+    expect(find.text('Añade tus favoritos'), findsOneWidget);
+    expect(find.byType(app.AtvLogoMark), findsWidgets);
+  });
+
+  testWidgets('bienvenida con logo y botón Empezar', (tester) async {
+    final dir = Directory.systemTemp.createTempSync('atv_podcast_welcome');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    app.store = PodcastStore(baseDir: dir)..welcomeSeen = false;
+    app.handler = PodcastPlayerHandler(app.store);
+    await tester.pumpWidget(const app.AtvPodcastApp());
+    await tester.pump();
+    expect(find.byType(app.AtvLogo), findsOneWidget);
+    expect(find.text('EMPEZAR'), findsOneWidget);
+    await tester.tap(find.text('EMPEZAR'));
+    await tester.pump();
+    expect(find.text('Inicio'), findsOneWidget);
+  });
+
+  testWidgets('tema oscuro negro y claro blanco con acento morado', (
+    tester,
+  ) async {
+    final dir = Directory.systemTemp.createTempSync('atv_podcast_dark');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    app.store = PodcastStore(baseDir: dir)..themeMode = 'dark';
+    app.handler = PodcastPlayerHandler(app.store);
+    await tester.pumpWidget(const app.AtvPodcastApp());
+    await tester.pump();
+    final darkContext = tester.element(find.text('Inicio'));
+    final darkTheme = Theme.of(darkContext);
+    expect(darkTheme.brightness, Brightness.dark);
+    expect(darkTheme.scaffoldBackgroundColor, Colors.black);
+    expect(darkTheme.colorScheme.primary, app.atvPurple);
+
+    app.store.setThemeMode('light');
+    await tester.pumpAndSettle();
+    final lightTheme = Theme.of(tester.element(find.text('Inicio')));
+    expect(lightTheme.brightness, Brightness.light);
+    expect(lightTheme.scaffoldBackgroundColor, Colors.white);
+    expect(lightTheme.colorScheme.primary, app.atvPurple);
   });
 }

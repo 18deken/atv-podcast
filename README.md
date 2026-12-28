@@ -1,32 +1,44 @@
 # ATV Podcast
 
 App de podcasts para Android y iPhone/iPad, simple y sin cuentas, con una
-experiencia parecida a la del desaparecido Google Podcasts (marca, diseño e
-icono propios de ATV). Hecha en Flutter.
+interfaz inspirada en las capturas de Google Podcasts para iOS y la marca
+propia **ATV PODCAST** (círculo morado con barras blancas tipo ondas sobre
+negro; logo recreado en código e icono generado en CI desde esa marca).
+Hecha en Flutter.
 
-- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.0.0+1
+- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.1.0+2
 - Repo: `18deken/atv-podcast`
 
-## Qué hace (Fase 1)
+## Qué hace
 
-- **Inicio**: fila de suscripciones, "Seguir escuchando" con tu progreso y
-  "Episodios nuevos" de los programas que sigues (se refresca al abrir y
-  con pull-to-refresh).
-- **Explorar**: Top programas en México (chart público de Apple), buscador
-  (iTunes Search API, país MX) y categorías.
-- **Actividad**: seguir escuchando, cola, descargas, favoritos y tus
-  suscripciones; añadir podcast por URL RSS e importar/exportar OPML.
-- **Ficha del programa**: portada, descripción, suscribirse/cancelar y
-  episodios leídos del RSS real del feed.
-- **Reproductor**: segundo plano con controles del sistema y notificación
-  (audio_service + just_audio), -10 s / +30 s, velocidad 0.5x–3x,
-  temporizador de apagado, seek, mini-reproductor, siguiente episodio
-  automático (cola manual primero, luego el siguiente del programa).
+- **Bienvenida** la primera vez, con el logo ATV PODCAST y botón para
+  empezar; estado vacío de favoritos si aún no sigues programas.
+- **Inicio**: logo centrado y avatar de ajustes, fila de portadas de tus
+  suscripciones, "Seguir escuchando" y "Episodios nuevos" en lista estilo
+  Google Podcasts (programa y fecha, título, descripción, pastilla de play
+  con duración, cola y descarga). Pull-to-refresh.
+- **Explorar**: buscador redondeado, pestañas de categorías (Para ti,
+  Noticias, Negocios, Artes, Comedia…), "Populares y en tendencia" con
+  portadas horizontales y Top programas en México (chart público de
+  Apple; búsqueda con iTunes Search API, país MX).
+- **Actividad**: pestañas Tu cola / Descargas / Historial (con estado
+  "restantes"/"Completado") / Suscripciones (con favoritos); añadir
+  podcast por URL RSS e importar/exportar OPML.
+- **Ficha del programa**: título y autor a la izquierda, portada grande a
+  la derecha, pastilla Suscrito/Suscribirse, compartir, descripción y
+  "Episodios disponibles" con orden reciente/antiguo, leídos del RSS real.
+- **Reproductor**: portada grande centrada, título y programa, -10 s /
+  pausa morada / +30 s, progreso con tiempos y fila inferior (cola,
+  temporizador, velocidad 0.5x–3x, descarga, notas); segundo plano con
+  controles del sistema (audio_service + just_audio), mini-reproductor y
+  siguiente episodio automático (cola manual primero).
 - **Descargas offline** con indicador de progreso; se reproducen desde el
   archivo local.
-- **Persistencia local** en JSON (suscripciones, progreso, reproducidos,
-  favoritos, cola, descargas). Sin cuentas ni servidores propios.
-- Modo claro y oscuro según el sistema.
+- **Persistencia local** en JSON (suscripciones, progreso/historial,
+  favoritos, cola, descargas, tema y bienvenida). Sin cuentas.
+- **Tema claro blanco y tema oscuro negro**, completos, con acento
+  morado/magenta de la marca; selector Sistema / Claro / Oscuro en
+  ajustes (avatar), persistente.
 
 ## Cómo compilar
 
@@ -58,7 +70,7 @@ El workflow `.github/workflows/ci.yml`:
 3. Con un tag `v*` o ejecución manual, publica un **GitHub Release** con
    ambos archivos como assets para descargar con enlace directo.
 
-## Límites honestos de la Fase 1
+## Límites honestos
 
 - Sin cuenta ni sincronización entre aparatos (todo vive en el teléfono).
 - Sin notificaciones push de episodios nuevos: los nuevos se ven al abrir
