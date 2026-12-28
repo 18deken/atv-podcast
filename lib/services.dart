@@ -8,7 +8,7 @@ import 'package:xml/xml.dart';
 
 import 'models.dart';
 
-const _ua = {'User-Agent': 'ATVPodcast/1.1 (Android/iOS)'};
+const _ua = {'User-Agent': 'ATVPodcast/1.2 (Android/iOS)'};
 
 class CatalogService {
   CatalogService([http.Client? client]) : _client = client ?? http.Client();
@@ -110,27 +110,74 @@ String _attr(XmlElement parent, String local, String attr) {
   return '';
 }
 
-/// Quita etiquetas HTML y decodifica entidades comunes.
+const _namedEntities = {
+  'amp': '&',
+  'lt': '<',
+  'gt': '>',
+  'quot': '"',
+  'apos': "'",
+  'nbsp': ' ',
+  'hellip': '…',
+  'mdash': '—',
+  'ndash': '–',
+  'lsquo': '‘',
+  'rsquo': '’',
+  'ldquo': '“',
+  'rdquo': '”',
+  'laquo': '«',
+  'raquo': '»',
+  'iexcl': '¡',
+  'iquest': '¿',
+  'copy': '©',
+  'reg': '®',
+  'aacute': 'á',
+  'eacute': 'é',
+  'iacute': 'í',
+  'oacute': 'ó',
+  'uacute': 'ú',
+  'ntilde': 'ñ',
+  'uuml': 'ü',
+  'Aacute': 'Á',
+  'Eacute': 'É',
+  'Iacute': 'Í',
+  'Oacute': 'Ó',
+  'Uacute': 'Ú',
+  'Ntilde': 'Ñ',
+  'Uuml': 'Ü',
+};
+
+/// Decodifica entidades HTML en una sola pasada (así `&amp;#39;` queda
+/// como `&#39;` y no se decodifica dos veces): nombradas, decimales
+/// (`&#39;`) y hexadecimales (`&#x27;`). Las desconocidas se dejan igual.
+String decodeHtmlEntities(String input) => input.replaceAllMapped(
+  RegExp(r'&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*);'),
+  (m) {
+    final body = m.group(1)!;
+    if (body.startsWith('#')) {
+      final hex = body.length > 1 && (body[1] == 'x' || body[1] == 'X');
+      final code = int.tryParse(
+        hex ? body.substring(2) : body.substring(1),
+        radix: hex ? 16 : 10,
+      );
+      if (code == null ||
+          code <= 0 ||
+          code > 0x10FFFF ||
+          (code >= 0xD800 && code <= 0xDFFF)) {
+        return m.group(0)!;
+      }
+      return String.fromCharCode(code);
+    }
+    return _namedEntities[body] ?? m.group(0)!;
+  },
+);
+
+/// Quita etiquetas HTML y decodifica entidades.
 String stripHtml(String input) {
-  var s = input
+  final s = input
       .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
       .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
       .replaceAll(RegExp(r'<[^>]*>'), '');
-  const entities = {
-    '&amp;': '&',
-    '&lt;': '<',
-    '&gt;': '>',
-    '&quot;': '"',
-    '&#39;': "'",
-    '&apos;': "'",
-    '&nbsp;': ' ',
-  };
-  entities.forEach((k, v) => s = s.replaceAll(k, v));
-  s = s.replaceAllMapped(
-    RegExp(r'&#(\d+);'),
-    (m) => String.fromCharCode(int.parse(m.group(1)!)),
-  );
-  return s.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+  return decodeHtmlEntities(s).replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
 }
 
 /// Duración iTunes: segundos, mm:ss o hh:mm:ss.
@@ -165,26 +212,62 @@ const _months = {
   'dec': 12,
 };
 
-/// Fecha RFC 822 de RSS ("Mon, 02 Jan 2026 10:00:00 GMT") o ISO 8601.
+/// Zonas con nombre que aparecen en feeds RFC 822 (horas respecto a UTC).
+const _zones = {
+  'GMT': 0,
+  'UT': 0,
+  'UTC': 0,
+  'Z': 0,
+  'EST': -5,
+  'EDT': -4,
+  'CST': -6,
+  'CDT': -5,
+  'MST': -7,
+  'MDT': -6,
+  'PST': -8,
+  'PDT': -7,
+};
+
+/// Fecha RFC 822 de RSS ("Mon, 02 Jan 2026 10:00:00 -0600") o ISO 8601.
+/// Respeta la zona horaria del feed y devuelve la hora local del equipo.
 DateTime? parseFeedDate(String raw) {
   final s = raw.trim();
   if (s.isEmpty) return null;
   final iso = DateTime.tryParse(s);
-  if (iso != null) return iso;
+  if (iso != null) return iso.toLocal();
   final m = RegExp(
-    r'(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?',
+    r'(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?\s+(\d{2,4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?'
+    r'(?:\s*([+-])(\d{2}):?(\d{2})|\s*([A-Za-z]{1,5})\b)?',
   ).firstMatch(s);
   if (m == null) return null;
   final month = _months[m.group(2)!.toLowerCase()];
   if (month == null) return null;
-  return DateTime.utc(
-    int.parse(m.group(3)!),
+  var year = int.parse(m.group(3)!);
+  if (year < 100) year += year < 70 ? 2000 : 1900;
+  final utc = DateTime.utc(
+    year,
     month,
     int.parse(m.group(1)!),
     int.parse(m.group(4)!),
     int.parse(m.group(5)!),
     int.parse(m.group(6) ?? '0'),
-  ).toLocal();
+  );
+  // Desfase de la zona: "-0600" significa 6 h detrás de UTC, así que la
+  // hora UTC real es la hora escrita + 6 h.
+  var offset = Duration.zero;
+  if (m.group(7) != null) {
+    final sign = m.group(7) == '-' ? -1 : 1;
+    offset =
+        Duration(
+          hours: int.parse(m.group(8)!),
+          minutes: int.parse(m.group(9)!),
+        ) *
+        sign;
+  } else if (m.group(10) != null) {
+    final hours = _zones[m.group(10)!.toUpperCase()];
+    if (hours != null) offset = Duration(hours: hours);
+  }
+  return utc.subtract(offset).toLocal();
 }
 
 ParsedFeed parseRssFeed(String xmlText, {required String feedUrl}) {

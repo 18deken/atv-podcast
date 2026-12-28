@@ -1,78 +1,32 @@
 #!/usr/bin/env python3
-"""Genera los iconos PNG de ATV Podcast (iOS y Android legacy).
+"""Genera los iconos PNG de ATV Podcast (iOS y Android).
 
-Marca: círculo morado/magenta con barras blancas tipo ondas sobre
-negro, recreada con Pillow a partir del logo ATV PODCAST (mismo
-patrón de barras que lib/main.dart y el icono adaptativo XML).
+Usa la marca del logo oficial (assets/branding/mark.png: círculo morado
+con barras blancas, sacado de logo_original.png con
+tool/prepare_logo.py) centrada sobre fondo negro.
 
-El repo solo guarda texto (snapshot UTF-8), así que los PNG se generan
-en CI con este script antes de compilar. Requiere Pillow:
+Los PNG de iconos no se guardan en el repo: se generan en CI con este
+script antes de compilar. Requiere Pillow:
     pip install pillow && python3 tool/generate_icons.py
 """
 import json
 import pathlib
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-
-# Barras blancas en coordenadas 0..1 del círculo: (x, y, ancho, alto).
-BARS = [
-    (0.08, 0.42, 0.09, 0.16),
-    (0.24, 0.28, 0.10, 0.30),
-    (0.24, 0.63, 0.10, 0.18),
-    (0.44, 0.14, 0.11, 0.13),
-    (0.44, 0.32, 0.11, 0.36),
-    (0.44, 0.73, 0.11, 0.13),
-    (0.64, 0.28, 0.10, 0.24),
-    (0.64, 0.57, 0.10, 0.26),
-    (0.82, 0.42, 0.09, 0.16),
-]
-
-PURPLE = (139, 0, 255)    # #8B00FF
-MAGENTA = (192, 38, 211)  # #C026D3
+MARK = Image.open(ROOT / "assets/branding/mark.png").convert("RGBA")
 
 
-def _gradient_circle(diameter):
-    """Círculo con degradado magenta -> morado y barras blancas."""
-    s = diameter * 4
-    # Degradado en miniatura y escalado (rápido y suave).
-    small = 128
-    grad = Image.new("RGB", (small, small))
-    px = grad.load()
-    for y in range(small):
-        for x in range(small):
-            t = (x + y) / (2 * small)
-            px[x, y] = tuple(
-                int(MAGENTA[i] + (PURPLE[i] - MAGENTA[i]) * t) for i in range(3)
-            )
-    grad = grad.resize((s, s), Image.BILINEAR)
-    mask = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(mask).ellipse([0, 0, s, s], fill=255)
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
-    img.paste(grad, (0, 0), mask)
-    d = ImageDraw.Draw(img)
-    for bx, by, bw, bh in BARS:
-        x0, y0 = bx * s, by * s
-        x1, y1 = (bx + bw) * s, (by + bh) * s
-        d.rounded_rectangle([x0, y0, x1, y1], radius=(x1 - x0) / 2,
-                            fill=(255, 255, 255, 255))
-    return img.resize((diameter, diameter), Image.LANCZOS)
-
-
-def draw_icon(size, rounded=True, transparent_bg=False):
-    """Icono completo: fondo negro y círculo de la marca centrado."""
-    s = size * 4
-    img = Image.new("RGBA", (s, s), (0, 0, 0, 0 if transparent_bg else 255))
-    if rounded and not transparent_bg:
-        mask = Image.new("L", (s, s), 0)
-        ImageDraw.Draw(mask).rounded_rectangle(
-            [0, 0, s, s], radius=int(s * 0.22), fill=255)
-        img.putalpha(mask)
-    circle = _gradient_circle(int(s * 0.78))
-    offset = (s - circle.width) // 2
-    img.alpha_composite(circle, (offset, offset))
-    return img.resize((size, size), Image.LANCZOS)
+def draw_icon(size, mark_fraction=0.78, transparent_bg=False):
+    """Icono cuadrado: fondo negro (o transparente) y la marca centrada."""
+    bg = (0, 0, 0, 0) if transparent_bg else (0, 0, 0, 255)
+    img = Image.new("RGBA", (size, size), bg)
+    d = max(1, round(size * mark_fraction))
+    mark = MARK.resize((d, d), Image.LANCZOS)
+    offset = (size - d) // 2
+    img.alpha_composite(mark, (offset, offset))
+    return img
 
 
 def main():
@@ -85,13 +39,18 @@ def main():
             continue
         px = round(float(item["size"].split("x")[0])
                    * float(item["scale"].replace("x", "")))
-        draw_icon(px, rounded=False).convert("RGB").save(ios / name)
-    # Android: mipmaps legacy (el adaptativo es vectorial XML).
-    for density, px in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96),
-                        ("xxhdpi", 144), ("xxxhdpi", 192)]:
+        draw_icon(px).convert("RGB").save(ios / name)
+    # Android: icono legacy y capa frontal del icono adaptativo (108 dp,
+    # la marca dentro de la zona segura de 66 dp; el fondo es negro en
+    # values/ic_launcher_colors.xml).
+    for density, px, fg in [("mdpi", 48, 108), ("hdpi", 72, 162),
+                            ("xhdpi", 96, 216), ("xxhdpi", 144, 324),
+                            ("xxxhdpi", 192, 432)]:
         folder = ROOT / f"android/app/src/main/res/mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
         draw_icon(px).save(folder / "ic_launcher.png")
+        draw_icon(fg, mark_fraction=0.58, transparent_bg=True).save(
+            folder / "ic_launcher_foreground.png")
     # iOS: LaunchImage con la marca sobre transparente.
     launch = ROOT / "ios/Runner/Assets.xcassets/LaunchImage.imageset"
     contents = json.loads((launch / "Contents.json").read_text())

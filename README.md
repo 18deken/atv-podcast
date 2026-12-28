@@ -3,10 +3,10 @@
 App de podcasts para Android y iPhone/iPad, simple y sin cuentas, con una
 interfaz inspirada en las capturas de Google Podcasts para iOS y la marca
 propia **ATV PODCAST** (círculo morado con barras blancas tipo ondas sobre
-negro; logo recreado en código e icono generado en CI desde esa marca).
+negro; logo oficial en `assets/branding/` e iconos generados en CI desde su círculo).
 Hecha en Flutter.
 
-- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.1.0+2
+- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.2.0+3
 - Repo: `18deken/atv-podcast`
 
 ## Qué hace
@@ -54,11 +54,12 @@ flutter build apk --release      # Android (firmado con clave debug)
 flutter build ios --release --no-codesign   # iOS sin firma (solo en Mac)
 ```
 
-> El repo solo guarda archivos de texto: los iconos PNG y
-> `android/gradle/wrapper/gradle-wrapper.jar` se regeneran en CI (ver el
-> workflow). El icono adaptativo de Android es vectorial XML
-> (`res/drawable/ic_launcher_foreground.xml`), así que en Android 8+ el
-> icono se ve bien incluso sin generar los PNG.
+> Logo: `assets/branding/logo_original.png` es el logo oficial. De él salen,
+> con `python3 tool/prepare_logo.py` (Pillow + numpy), las versiones que usa
+> la app: `logo_dark.png`, `logo_light.png` (letras ATV en negro para el
+> tema claro) y `mark.png` (solo el círculo). Esos PNG sí van en el repo.
+> Los iconos PNG de Android/iOS y `android/gradle/wrapper/gradle-wrapper.jar`
+> no se guardan: se regeneran en CI desde `mark.png` (ver el workflow).
 
 ## Descargables (CI)
 

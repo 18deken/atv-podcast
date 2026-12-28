@@ -14,8 +14,11 @@ Map<String, dynamic> _asMap(Object? value) =>
     (value as Map).cast<String, dynamic>();
 
 class PodcastStore extends ChangeNotifier {
-  PodcastStore({Directory? baseDir}) : _baseDirOverride = baseDir;
+  PodcastStore({Directory? baseDir, http.Client Function()? httpClient})
+    : _baseDirOverride = baseDir,
+      _httpClient = httpClient ?? http.Client.new;
   final Directory? _baseDirOverride;
+  final http.Client Function() _httpClient;
 
   final List<Podcast> subscriptions = [];
   final Map<String, EpisodeProgress> progress = {};
@@ -23,7 +26,9 @@ class PodcastStore extends ChangeNotifier {
   final Map<String, Episode> favoriteEpisodes = {};
   final List<Episode> queue = [];
 
-  /// episodeId -> ruta local del archivo descargado.
+  /// episodeId -> nombre del archivo descargado dentro de `descargas/`.
+  /// Se guarda solo el nombre (no la ruta absoluta): en iOS la carpeta
+  /// de la app cambia de ruta al actualizarla.
   final Map<String, String> downloads = {};
   final Map<String, Episode> downloadedEpisodes = {};
 
@@ -48,6 +53,23 @@ class PodcastStore extends ChangeNotifier {
   }
 
   Future<File> _file() async => File('${(await _dir()).path}/atv_podcast.json');
+
+  Future<Directory> _downloadsDir() async =>
+      Directory('${(await _dir()).path}/descargas');
+
+  /// Ruta completa de un archivo descargado a partir de su nombre.
+  String? _downloadPath(String fileName) {
+    final base = _base;
+    if (base == null) return null;
+    return '${base.path}/descargas/$fileName';
+  }
+
+  /// Último segmento de una ruta (acepta rutas absolutas guardadas por
+  /// versiones anteriores).
+  static String _baseName(String path) {
+    final parts = path.split(RegExp(r'[/\\]')).where((p) => p.isNotEmpty);
+    return parts.isEmpty ? path : parts.last;
+  }
 
   Future<void> load() async {
     try {
@@ -95,7 +117,8 @@ class PodcastStore extends ChangeNotifier {
           ..clear()
           ..addAll(
             (data['downloads'] as Map<String, dynamic>? ?? {}).map(
-              (k, v) => MapEntry(k, v as String),
+              // Versiones anteriores guardaban la ruta absoluta.
+              (k, v) => MapEntry(k, _baseName(v as String)),
             ),
           );
         downloadedEpisodes
@@ -109,11 +132,21 @@ class PodcastStore extends ChangeNotifier {
               ),
           ]);
         // Descargas cuyo archivo ya no existe se descartan.
-        downloads.removeWhere((id, path) => !File(path).existsSync());
+        downloads.removeWhere(
+          (id, name) => !File(_downloadPath(name)!).existsSync(),
+        );
         downloadedEpisodes.removeWhere((id, _) => !downloads.containsKey(id));
       }
-    } catch (_) {
-      // Archivo corrupto: se empieza de cero sin tronar la app.
+    } catch (e) {
+      // Archivo corrupto: se aparta (para no pisarlo con datos vacíos)
+      // y se empieza de cero sin tronar la app.
+      debugPrint('No se pudo leer atv_podcast.json: $e');
+      try {
+        final f = await _file();
+        if (await f.exists()) {
+          await f.rename('${f.path}.corrupto');
+        }
+      } catch (_) {}
     }
     loaded = true;
     notifyListeners();
@@ -122,10 +155,19 @@ class PodcastStore extends ChangeNotifier {
   Future<void> _saveChain = Future.value();
 
   /// Escrituras serializadas: cambios seguidos no se pisan entre sí.
+  /// Si una escritura falla, el error se registra y la cadena sigue
+  /// sana para que los siguientes cambios sí se guarden.
   Future<void> _save() {
-    _saveChain = _saveChain.then((_) => _writeFile());
-    return _saveChain;
+    return _saveChain = _saveChain.then((_) => _writeFile()).catchError((
+      Object e,
+    ) {
+      debugPrint('No se pudo guardar atv_podcast.json: $e');
+    });
   }
+
+  /// Espera a que terminen las escrituras pendientes.
+  @visibleForTesting
+  Future<void> flush() => _saveChain;
 
   Future<void> _writeFile() async {
     final data = {
@@ -140,8 +182,12 @@ class PodcastStore extends ChangeNotifier {
         for (final e in downloadedEpisodes.values) e.toJson(),
       ],
     };
+    // Escritura atómica: primero a un temporal y luego se renombra
+    // encima, así un cierre a medias nunca deja el JSON corrupto.
     final f = await _file();
-    await f.writeAsString(jsonEncode(data));
+    final tmp = File('${f.path}.tmp');
+    await tmp.writeAsString(jsonEncode(data), flush: true);
+    await tmp.rename(f.path);
   }
 
   void _changed() {
@@ -263,10 +309,45 @@ class PodcastStore extends ChangeNotifier {
 
   // ---------------------------------------------------------- descargas
   bool isDownloaded(String episodeId) => downloads.containsKey(episodeId);
-  String? localPath(String episodeId) => downloads[episodeId];
 
-  String _safeName(String id) =>
-      id.replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_').hashCode.abs().toString();
+  /// Ruta completa del audio descargado, o null si no está descargado.
+  String? localPath(String episodeId) {
+    final name = downloads[episodeId];
+    return name == null ? null : _downloadPath(name);
+  }
+
+  /// Nombre de archivo estable para un episodio: un prefijo legible y un
+  /// hash FNV-1a de 64 bits (dos de 32), igual en cada ejecución. El
+  /// `hashCode` de Dart no sirve: puede repetirse y cambiar entre versiones.
+  @visibleForTesting
+  static String downloadFileName(String id, String audioUrl) {
+    final prefix = id
+        .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final short = prefix.length > 40
+        ? prefix.substring(prefix.length - 40)
+        : prefix;
+    final bytes = utf8.encode(id);
+    int fnv(int seed) {
+      var h = seed;
+      for (final b in bytes) {
+        h ^= b;
+        h = (h * 0x01000193) & 0xffffffff;
+      }
+      return h;
+    }
+
+    final hash =
+        fnv(0x811c9dc5).toRadixString(16).padLeft(8, '0') +
+        fnv(0x050c5d1f).toRadixString(16).padLeft(8, '0');
+    var ext = 'mp3';
+    final segments = Uri.tryParse(audioUrl)?.pathSegments ?? const <String>[];
+    if (segments.isNotEmpty && segments.last.contains('.')) {
+      final candidate = segments.last.split('.').last.toLowerCase();
+      if (RegExp(r'^[a-z0-9]{2,4}$').hasMatch(candidate)) ext = candidate;
+    }
+    return '${short.isEmpty ? 'episodio' : short}_$hash.$ext';
+  }
 
   Future<void> download(Episode episode) async {
     if (isDownloaded(episode.id) || downloadProgress.containsKey(episode.id)) {
@@ -275,22 +356,25 @@ class PodcastStore extends ChangeNotifier {
     downloadProgress[episode.id] = 0;
     notifyListeners();
     try {
-      final dir = Directory('${(await _dir()).path}/descargas');
+      final dir = await _downloadsDir();
       await dir.create(recursive: true);
-      final ext = episode.audioUrl.split('?').first.split('.').last;
-      final safeExt = ext.length <= 4 ? ext : 'mp3';
-      final file = File('${dir.path}/${_safeName(episode.id)}.$safeExt');
-      final client = http.Client();
+      final name = downloadFileName(episode.id, episode.audioUrl);
+      final file = File('${dir.path}/$name');
+      // Se descarga a un .part y solo se renombra al terminar completo.
+      final part = File('${file.path}.part');
+      final client = _httpClient();
+      IOSink? sink;
+      var ok = false;
       try {
         final req = http.Request('GET', Uri.parse(episode.audioUrl))
-          ..headers['User-Agent'] = 'ATVPodcast/1.1';
+          ..headers['User-Agent'] = 'ATVPodcast/1.2';
         final res = await client.send(req);
         if (res.statusCode != 200) {
           throw Exception('Descarga falló (${res.statusCode})');
         }
         final total = res.contentLength ?? 0;
         var received = 0;
-        final sink = file.openWrite();
+        sink = part.openWrite();
         await for (final chunk in res.stream) {
           sink.add(chunk);
           received += chunk.length;
@@ -299,11 +383,28 @@ class PodcastStore extends ChangeNotifier {
             notifyListeners();
           }
         }
+        await sink.flush();
         await sink.close();
+        sink = null;
+        if (total > 0 && received < total) {
+          throw Exception('Descarga incompleta ($received de $total bytes)');
+        }
+        await part.rename(file.path);
+        ok = true;
       } finally {
+        if (sink != null) {
+          try {
+            await sink.close();
+          } catch (_) {}
+        }
         client.close();
+        if (!ok) {
+          try {
+            if (await part.exists()) await part.delete();
+          } catch (_) {}
+        }
       }
-      downloads[episode.id] = file.path;
+      downloads[episode.id] = name;
       downloadedEpisodes[episode.id] = episode;
     } finally {
       downloadProgress.remove(episode.id);
@@ -312,7 +413,8 @@ class PodcastStore extends ChangeNotifier {
   }
 
   Future<void> deleteDownload(String episodeId) async {
-    final path = downloads.remove(episodeId);
+    final path = localPath(episodeId);
+    downloads.remove(episodeId);
     downloadedEpisodes.remove(episodeId);
     if (path != null) {
       final f = File(path);

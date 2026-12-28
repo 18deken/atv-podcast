@@ -186,46 +186,13 @@ class AtvPodcastApp extends StatelessWidget {
 
 // --------------------------------------------------------------- logo ATV
 
-/// Barras blancas del círculo morado, en coordenadas 0..1 del círculo.
-const _logoBars = <(double, double, double, double)>[
-  (0.08, 0.42, 0.09, 0.16),
-  (0.24, 0.28, 0.10, 0.30),
-  (0.24, 0.63, 0.10, 0.18),
-  (0.44, 0.14, 0.11, 0.13),
-  (0.44, 0.32, 0.11, 0.36),
-  (0.44, 0.73, 0.11, 0.13),
-  (0.64, 0.28, 0.10, 0.24),
-  (0.64, 0.57, 0.10, 0.26),
-  (0.82, 0.42, 0.09, 0.16),
-];
+/// Imágenes de la marca (ver tool/prepare_logo.py).
+const atvLogoDarkAsset = 'assets/branding/logo_dark.png';
+const atvLogoLightAsset = 'assets/branding/logo_light.png';
+const atvMarkAsset = 'assets/branding/mark.png';
 
-class _LogoMarkPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawCircle(
-      size.center(Offset.zero),
-      size.shortestSide / 2,
-      Paint()..shader = atvGradient.createShader(rect),
-    );
-    final bar = Paint()..color = Colors.white;
-    for (final (x, y, w, h) in _logoBars) {
-      final r = Rect.fromLTWH(
-        x * size.width,
-        y * size.height,
-        w * size.width,
-        h * size.height,
-      );
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(r, Radius.circular(r.width / 2)),
-        bar,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
+/// Proporción ancho/alto del logo completo recortado.
+const _logoAspect = 1485 / 550;
 
 /// Círculo morado con barras blancas (marca de ATV Podcast).
 class AtvLogoMark extends StatelessWidget {
@@ -233,90 +200,36 @@ class AtvLogoMark extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => SizedBox(
+  Widget build(BuildContext context) => Image.asset(
+    atvMarkAsset,
     width: size,
     height: size,
-    child: CustomPaint(painter: _LogoMarkPainter()),
+    fit: BoxFit.contain,
+    filterQuality: FilterQuality.medium,
+    semanticLabel: 'ATV Podcast',
   );
 }
 
-/// Logo completo recreado en código: ATV + círculo, PODCAST en morado.
+/// Logo completo ATV PODCAST. En tema claro las letras ATV van en negro
+/// y en tema oscuro en blanco, como el logo original.
 class AtvLogo extends StatelessWidget {
   const AtvLogo({super.key, this.scale = 1, this.compact = false});
   final double scale;
+
+  /// Versión pequeña para barras de título.
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final onSurface = Theme.of(context).colorScheme.onSurface;
-    if (compact) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          AtvLogoMark(size: 30 * scale),
-          SizedBox(width: 8 * scale),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: 'ATV ',
-                  style: TextStyle(
-                    color: onSurface,
-                    fontWeight: FontWeight.w800,
-                    fontStyle: FontStyle.italic,
-                  ),
-                ),
-                const TextSpan(
-                  text: 'Podcast',
-                  style: TextStyle(
-                    color: atvPurple,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-            style: TextStyle(fontSize: 19 * scale, letterSpacing: -0.3),
-          ),
-        ],
-      );
-    }
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Text(
-              'ATV',
-              style: TextStyle(
-                color: onSurface,
-                fontSize: 64 * scale,
-                fontWeight: FontWeight.w900,
-                fontStyle: FontStyle.italic,
-                letterSpacing: -2 * scale,
-                height: 1,
-              ),
-            ),
-            SizedBox(width: 8 * scale),
-            AtvLogoMark(size: 62 * scale),
-          ],
-        ),
-        SizedBox(height: 2 * scale),
-        ShaderMask(
-          shaderCallback: (bounds) => atvGradient.createShader(bounds),
-          child: Text(
-            'P O D C A S T',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 30 * scale,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 3 * scale,
-              height: 1.1,
-            ),
-          ),
-        ),
-      ],
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final height = (compact ? 34 : 104) * scale;
+    return Image.asset(
+      dark ? atvLogoDarkAsset : atvLogoLightAsset,
+      height: height,
+      width: height * _logoAspect,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      semanticLabel: 'ATV Podcast',
     );
   }
 }
