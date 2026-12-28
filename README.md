@@ -66,10 +66,13 @@ flutter build ios --release --no-codesign   # iOS sin firma (solo en Mac)
 El workflow `.github/workflows/ci.yml`:
 
 1. Analiza y corre las pruebas.
-2. Compila el **APK** (release, instalable directo) y el **IPA sin firma**
-   (para AltStore/SideStore) y los sube como artifacts.
+2. Compila el **APK** (release, instalable directo) y lo sube como artifact.
 3. Con un tag `v*` o ejecución manual, publica un **GitHub Release** con
-   ambos archivos como assets para descargar con enlace directo.
+   el APK como asset para descargar con enlace directo.
+
+iOS está en pausa: el código de `ios/` se conserva, pero el CI ya no
+compila el IPA. Para volver a activarlo hay que recuperar el trabajo
+`build-ipa` del historial del workflow.
 
 ## Límites honestos
 
@@ -79,8 +82,7 @@ El workflow `.github/workflows/ci.yml`:
 - El catálogo es el de Apple (búsqueda + top MX); algunos podcasts que no
   estén en Apple solo se pueden añadir por URL RSS u OPML.
 - El APK va firmado con la clave debug: sirve para instalar directo, no
-  para Play Store. El IPA va sin firmar: necesita AltStore/SideStore o
-  firma con Apple Developer.
+  para Play Store.
 - Android 8.0 (API 26) o superior.
 
 ## Siguientes pasos (Fase 2)
