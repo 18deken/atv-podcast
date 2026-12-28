@@ -30,21 +30,24 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   store = PodcastStore();
   await store.load();
-  handler = await AudioService.init(
-    builder: () => PodcastPlayerHandler(store),
-    config: const AudioServiceConfig(
-      androidNotificationChannelId: 'mx.atv.podcast.reproduccion',
-      androidNotificationChannelName: 'Reproducción',
-      androidNotificationChannelDescription:
-          'Controles del episodio que está sonando',
-      // Icono pequeño monocromo (el adaptivo del launcher no sirve aquí).
-      androidNotificationIcon: 'drawable/ic_stat_atv',
-      androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
-    ),
-  );
+  handler = await initAudio(store);
   runApp(const AtvPodcastApp());
 }
+
+/// Arranca el servicio de audio (notificación y controles del sistema).
+Future<PodcastPlayerHandler> initAudio(PodcastStore store) => AudioService.init(
+  builder: () => PodcastPlayerHandler(store),
+  config: const AudioServiceConfig(
+    androidNotificationChannelId: 'mx.atv.podcast.reproduccion',
+    androidNotificationChannelName: 'Reproducción',
+    androidNotificationChannelDescription:
+        'Controles del episodio que está sonando',
+    // Icono pequeño monocromo (el adaptivo del launcher no sirve aquí).
+    androidNotificationIcon: 'drawable/ic_stat_atv',
+    androidNotificationOngoing: true,
+    androidStopForegroundOnPause: true,
+  ),
+);
 
 ThemeData _theme(Brightness brightness) {
   final dark = brightness == Brightness.dark;

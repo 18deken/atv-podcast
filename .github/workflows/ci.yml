@@ -13,9 +13,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag del Release (p. ej. v1.0.0)"
-        required: true
-        default: "v1.3.0"
+        description: "Tag del Release (p. ej. v1.4.0); vacío = no publicar"
+        required: false
+        default: ""
+      probar_notificacion:
+        description: "Probar en un emulador Android que sale la notificación"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -70,10 +74,49 @@ jobs:
           path: ATVPodcast.apk
           retention-days: 30
 
+  notification-check:
+    name: Probar notificación en emulador Android
+    needs: analyze-test
+    if: github.event_name == 'workflow_dispatch' && inputs.probar_notificacion
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Regenerar iconos y wrapper de Gradle
+        run: |
+          pip install --quiet pillow
+          python3 tool/generate_icons.py
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            flutter create --platforms=android --project-name tmp_wrapper /tmp/tmp_wrapper >/dev/null
+            cp /tmp/tmp_wrapper/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/
+          fi
+      - run: flutter pub get
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tool/ci_notification_check.sh
+
   release:
     name: Publicar Release con descargables
     needs: [build-apk]
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
