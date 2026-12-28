@@ -1,8 +1,10 @@
 name: CI y descargables
 
-# - En cada push a main: analiza, prueba y compila APK + IPA (artifacts).
+# - En cada push a main: analiza, prueba y compila el APK (artifact).
 # - Con tag v* o ejecución manual: además publica un GitHub Release con
-#   el APK y el IPA como assets para descargar con enlace directo.
+#   el APK como asset para descargar con enlace directo.
+# - iOS está en pausa: la carpeta ios/ se conserva, pero el IPA ya no se
+#   compila en CI.
 
 on:
   push:
@@ -11,9 +13,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag del Release (p. ej. v1.0.0)"
-        required: true
-        default: "v1.0.0"
+        description: "Tag del Release (p. ej. v1.4.0); vacío = no publicar"
+        required: false
+        default: ""
+      probar_notificacion:
+        description: "Probar en un emulador Android que sale la notificación"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -57,9 +63,37 @@ jobs:
             cp /tmp/tmp_wrapper/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/
           fi
       - run: flutter pub get
-      # Release firmado con la clave debug (instalable directo; para
-      # Play Store haría falta una clave propia).
-      - run: flutter build apk --release
+      # Firma con la llave fija guardada en los secretos del repo; si aún
+      # no existen, se firma con la llave debug (cambia en cada compilación).
+      - name: Preparar llave de firma
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+            echo "Firmando con la llave fija del repo"
+          else
+            echo "::warning::Sin secreto ANDROID_KEYSTORE_BASE64: el APK se firma con una llave debug"
+          fi
+      - name: Compilar APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release
+      - name: Borrar la llave del runner
+        if: always()
+        run: rm -f android/app/release.jks
+      - name: Comprobar la firma del APK
+        env:
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | tee /tmp/firma.txt
+          if [ "$HAS_KEY" = "true" ] && grep -q "CN=Android Debug" /tmp/firma.txt; then
+            echo "::error::El APK salió con la llave debug aunque hay llave fija"
+            exit 1
+          fi
       - name: Preparar APK descargable
         run: cp build/app/outputs/flutter-apk/app-release.apk ATVPodcast.apk
       - uses: actions/upload-artifact@v4
@@ -68,41 +102,49 @@ jobs:
           path: ATVPodcast.apk
           retention-days: 30
 
-  build-ipa:
-    name: Compilar IPA sin firma
+  notification-check:
+    name: Probar notificación en emulador Android
     needs: analyze-test
-    runs-on: macos-latest
+    if: github.event_name == 'workflow_dispatch' && inputs.probar_notificacion
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Habilitar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - name: Regenerar iconos
+      - name: Regenerar iconos y wrapper de Gradle
         run: |
-          python3 -m venv /tmp/venv
-          /tmp/venv/bin/pip install --quiet pillow
-          /tmp/venv/bin/python tool/generate_icons.py
+          pip install --quiet pillow
+          python3 tool/generate_icons.py
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            flutter create --platforms=android --project-name tmp_wrapper /tmp/tmp_wrapper >/dev/null
+            cp /tmp/tmp_wrapper/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/
+          fi
       - run: flutter pub get
-      # Sin firma: se instala con AltStore/SideStore (firma con tu
-      # Apple ID) o se firma después para TestFlight/App Store.
-      - run: flutter build ios --release --no-codesign
-      - name: Empaquetar IPA
-        run: |
-          mkdir -p Payload
-          cp -R build/ios/iphoneos/Runner.app Payload/
-          zip -qry ATVPodcast.ipa Payload
-          ls -lh ATVPodcast.ipa
-      - uses: actions/upload-artifact@v4
+      - uses: reactivecircus/android-emulator-runner@v2
         with:
-          name: ATVPodcast-ipa
-          path: ATVPodcast.ipa
-          retention-days: 30
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash tool/ci_notification_check.sh sin-keep
 
   release:
     name: Publicar Release con descargables
-    needs: [build-apk, build-ipa]
-    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: [build-apk]
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -115,9 +157,10 @@ jobs:
           TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           ls -lh descargables
-          gh release create "$TAG" descargables/ATVPodcast.apk descargables/ATVPodcast.ipa \
+          gh release create "$TAG" descargables/ATVPodcast.apk \
             --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
             --title "ATV Podcast $TAG" \
-            --notes "Descargables de ATV Podcast $TAG: APK para Android (instalable directo) e IPA sin firma para iPhone/iPad (instalar con AltStore/SideStore)." \
-          || gh release upload "$TAG" descargables/ATVPodcast.apk descargables/ATVPodcast.ipa \
+            --notes "Descargable de ATV Podcast $TAG: APK para Android (instalable directo)." \
+          || gh release upload "$TAG" descargables/ATVPodcast.apk \
             --repo "$GITHUB_REPOSITORY" --clobber

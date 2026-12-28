@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:atv_podcast/main.dart' as app;
@@ -6,6 +8,8 @@ import 'package:atv_podcast/player.dart';
 import 'package:atv_podcast/services.dart';
 import 'package:atv_podcast/store.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 
 const sampleFeed = '''
@@ -72,6 +76,43 @@ void main() {
       expect(parseItunesDuration(''), isNull);
       expect(parseFeedDate('2026-12-22T10:00:00Z')?.year, 2026);
       expect(parseFeedDate('basura'), isNull);
+    });
+
+    test('fechas respetan la zona horaria del feed', () {
+      // 23:30 en México (-0600) son las 05:30 UTC del día siguiente.
+      expect(
+        parseFeedDate('Tue, 22 Dec 2026 23:30:00 -0600')!.toUtc(),
+        DateTime.utc(2026, 12, 23, 5, 30),
+      );
+      expect(
+        parseFeedDate('Tue, 22 Dec 2026 10:00:00 +0530')!.toUtc(),
+        DateTime.utc(2026, 12, 22, 4, 30),
+      );
+      expect(
+        parseFeedDate('Tue, 22 Dec 2026 10:00:00 EST')!.toUtc(),
+        DateTime.utc(2026, 12, 22, 15),
+      );
+      expect(
+        parseFeedDate('Tue, 22 Dec 2026 10:00:00 GMT')!.toUtc(),
+        DateTime.utc(2026, 12, 22, 10),
+      );
+      // Siempre se devuelve en hora local para mostrar "Hoy/Ayer".
+      expect(parseFeedDate('Tue, 22 Dec 2026 10:00:00 GMT')!.isUtc, isFalse);
+      final iso = parseFeedDate('2026-12-22T10:00:00-06:00')!;
+      expect(iso.isUtc, isFalse);
+      expect(iso.toUtc(), DateTime.utc(2026, 12, 22, 16));
+    });
+
+    test('entidades HTML decimales, hexadecimales y con nombre', () {
+      expect(stripHtml('It&#x27;s &#39;ok&#39;'), "It's 'ok'");
+      expect(
+        stripHtml('Canci&oacute;n &amp; ma&ntilde;ana&hellip;'),
+        'Canción & mañana…',
+      );
+      // Una sola pasada: &amp;#39; es el texto literal "&#39;".
+      expect(stripHtml('&amp;#39;'), '&#39;');
+      // Las desconocidas o inválidas se dejan como están.
+      expect(stripHtml('&foo; &#xFFFFFFF;'), '&foo; &#xFFFFFFF;');
     });
   });
 
@@ -170,6 +211,171 @@ void main() {
       expect(reopened.continueListening.single.episode.id, 'e1');
       expect(reopened.isFavorite('e1'), isTrue);
       expect(reopened.queue.single.id, 'e1');
+    });
+  });
+
+  group('Guardado robusto (store)', () {
+    test('un fallo de escritura no impide los siguientes guardados', () async {
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_fail');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = PodcastStore(baseDir: dir);
+      await store.load();
+      // Una carpeta en lugar del temporal hace fallar la escritura.
+      final blocker = Directory('${dir.path}/atv_podcast.json.tmp')
+        ..createSync();
+      store.subscribe(const Podcast(feedUrl: 'https://a.com/feed', title: 'A'));
+      await store.flush();
+      expect(File('${dir.path}/atv_podcast.json').existsSync(), isFalse);
+
+      blocker.deleteSync();
+      store.subscribe(const Podcast(feedUrl: 'https://b.com/feed', title: 'B'));
+      await store.flush();
+
+      final reopened = PodcastStore(baseDir: dir);
+      await reopened.load();
+      expect(reopened.subscriptions.map((p) => p.title), ['A', 'B']);
+      // La escritura es atómica: no queda el temporal.
+      expect(File('${dir.path}/atv_podcast.json.tmp').existsSync(), isFalse);
+    });
+
+    test('un JSON corrupto se aparta en vez de pisarse', () async {
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_bad');
+      addTearDown(() => dir.delete(recursive: true));
+      File('${dir.path}/atv_podcast.json').writeAsStringSync('{"subscri');
+      final store = PodcastStore(baseDir: dir);
+      await store.load();
+      expect(store.loaded, isTrue);
+      expect(store.subscriptions, isEmpty);
+      expect(
+        File('${dir.path}/atv_podcast.json.corrupto').readAsStringSync(),
+        '{"subscri',
+      );
+    });
+  });
+
+  group('Descargas (store)', () {
+    const ep = Episode(
+      id: 'https://feed.com/ep?id=1',
+      feedUrl: 'https://feed.com/rss',
+      podcastTitle: 'P',
+      title: 'Episodio',
+      audioUrl: 'https://cdn.com/audio/ep1.m4a?token=abc',
+    );
+
+    test('nombre de archivo estable, sin choques y con extensión segura', () {
+      final a = PodcastStore.downloadFileName('ep-1', 'https://x.com/a.mp3');
+      expect(a, PodcastStore.downloadFileName('ep-1', 'https://x.com/a.mp3'));
+      expect(a, endsWith('.mp3'));
+      expect(
+        PodcastStore.downloadFileName('ep_1', 'https://x.com/a.mp3'),
+        isNot(a),
+      );
+      expect(
+        PodcastStore.downloadFileName(ep.id, ep.audioUrl),
+        endsWith('.m4a'),
+      );
+      // URL sin extensión o con un punto en el dominio: mp3 y sin barras.
+      final noExt = PodcastStore.downloadFileName('x', 'https://a.b/x');
+      expect(noExt, endsWith('.mp3'));
+      expect(noExt, isNot(contains('/')));
+    });
+
+    test('guarda el nombre del archivo y no la ruta absoluta', () async {
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_dl');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = PodcastStore(
+        baseDir: dir,
+        httpClient: () =>
+            MockClient((_) async => http.Response.bytes([1, 2, 3, 4], 200)),
+      );
+      await store.load();
+      await store.download(ep);
+      await store.flush();
+      final name = store.downloads[ep.id]!;
+      expect(name, isNot(contains('/')));
+      expect(store.localPath(ep.id), '${dir.path}/descargas/$name');
+      expect(File(store.localPath(ep.id)!).readAsBytesSync(), [1, 2, 3, 4]);
+      final saved = jsonDecode(
+        File('${dir.path}/atv_podcast.json').readAsStringSync(),
+      ) as Map<String, dynamic>;
+      expect((saved['downloads'] as Map)[ep.id], name);
+    });
+
+    test('rutas absolutas antiguas se recuperan en la carpeta nueva', () async {
+      // Simula una actualización en iOS: la ruta del contenedor cambió.
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_ios');
+      addTearDown(() => dir.delete(recursive: true));
+      Directory('${dir.path}/descargas').createSync();
+      File('${dir.path}/descargas/123.mp3').writeAsBytesSync([9]);
+      File('${dir.path}/atv_podcast.json').writeAsStringSync(
+        jsonEncode({
+          'downloads': {
+            'e1': '/var/mobile/Containers/Data/Application/VIEJO/Documents/descargas/123.mp3',
+          },
+          'downloadedEpisodes': [
+            const Episode(
+              id: 'e1',
+              feedUrl: 'f',
+              podcastTitle: 'P',
+              title: 'T',
+              audioUrl: 'https://a.com/e1.mp3',
+            ).toJson(),
+          ],
+        }),
+      );
+      final store = PodcastStore(baseDir: dir);
+      await store.load();
+      expect(store.isDownloaded('e1'), isTrue);
+      expect(store.localPath('e1'), '${dir.path}/descargas/123.mp3');
+      expect(store.downloadedEpisodes.keys, ['e1']);
+    });
+
+    test('una descarga que falla a medias no deja archivo parcial', () async {
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_part');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = PodcastStore(
+        baseDir: dir,
+        httpClient: () => MockClient.streaming((request, _) async {
+          final controller = StreamController<List<int>>();
+          controller.add([1, 2, 3]);
+          scheduleMicrotask(() {
+            controller.addError(const SocketException('se cayó la red'));
+            controller.close();
+          });
+          return http.StreamedResponse(
+            controller.stream,
+            200,
+            contentLength: 100,
+          );
+        }),
+      );
+      await store.load();
+      await expectLater(store.download(ep), throwsA(isA<SocketException>()));
+      expect(store.isDownloaded(ep.id), isFalse);
+      expect(store.downloadProgress, isEmpty);
+      final files = Directory('${dir.path}/descargas').listSync();
+      expect(files, isEmpty);
+      await store.flush();
+    });
+
+    test('una descarga incompleta (menos bytes) tampoco se guarda', () async {
+      final dir = await Directory.systemTemp.createTemp('atv_podcast_short');
+      addTearDown(() => dir.delete(recursive: true));
+      final store = PodcastStore(
+        baseDir: dir,
+        httpClient: () => MockClient.streaming(
+          (request, _) async => http.StreamedResponse(
+            Stream.value([1, 2, 3]),
+            200,
+            contentLength: 100,
+          ),
+        ),
+      );
+      await store.load();
+      await expectLater(store.download(ep), throwsException);
+      expect(store.isDownloaded(ep.id), isFalse);
+      expect(Directory('${dir.path}/descargas').listSync(), isEmpty);
+      await store.flush();
     });
   });
 

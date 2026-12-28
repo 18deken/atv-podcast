@@ -2,11 +2,11 @@
 
 App de podcasts para Android y iPhone/iPad, simple y sin cuentas, con una
 interfaz inspirada en las capturas de Google Podcasts para iOS y la marca
-propia **ATV PODCAST** (círculo morado con barras blancas tipo ondas sobre
-negro; logo recreado en código e icono generado en CI desde esa marca).
+propia **ATV PODCAST** (cuadro morado con barras blancas tipo ondas; logo
+oficial en `assets/branding/` e iconos generados en CI desde él).
 Hecha en Flutter.
 
-- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.1.0+2
+- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.5.0+6
 - Repo: `18deken/atv-podcast`
 
 ## Qué hace
@@ -54,21 +54,27 @@ flutter build apk --release      # Android (firmado con clave debug)
 flutter build ios --release --no-codesign   # iOS sin firma (solo en Mac)
 ```
 
-> El repo solo guarda archivos de texto: los iconos PNG y
-> `android/gradle/wrapper/gradle-wrapper.jar` se regeneran en CI (ver el
-> workflow). El icono adaptativo de Android es vectorial XML
-> (`res/drawable/ic_launcher_foreground.xml`), así que en Android 8+ el
-> icono se ve bien incluso sin generar los PNG.
+> Logo: `assets/branding/logo_original.png` es el logo oficial (cuadro
+> morado con barras y "ATV PODCAST"). De él salen, con
+> `python3 tool/prepare_logo.py` (Pillow + numpy), los PNG que usa la app
+> (`logo.png`, `mark.png`, `bars.png`, `wordmark_dark.png`,
+> `wordmark_light.png`) y el icono de la notificación
+> (`res/drawable/ic_stat_atv.xml`). Esos sí van en el repo.
+> Los iconos PNG del launcher y `android/gradle/wrapper/gradle-wrapper.jar`
+> no se guardan: se regeneran en CI (ver el workflow).
 
 ## Descargables (CI)
 
 El workflow `.github/workflows/ci.yml`:
 
 1. Analiza y corre las pruebas.
-2. Compila el **APK** (release, instalable directo) y el **IPA sin firma**
-   (para AltStore/SideStore) y los sube como artifacts.
+2. Compila el **APK** (release, instalable directo) y lo sube como artifact.
 3. Con un tag `v*` o ejecución manual, publica un **GitHub Release** con
-   ambos archivos como assets para descargar con enlace directo.
+   el APK como asset para descargar con enlace directo.
+
+iOS está en pausa: el código de `ios/` se conserva, pero el CI ya no
+compila el IPA. Para volver a activarlo hay que recuperar el trabajo
+`build-ipa` del historial del workflow.
 
 ## Límites honestos
 
@@ -77,9 +83,10 @@ El workflow `.github/workflows/ci.yml`:
   la app o refrescar.
 - El catálogo es el de Apple (búsqueda + top MX); algunos podcasts que no
   estén en Apple solo se pueden añadir por URL RSS u OPML.
-- El APK va firmado con la clave debug: sirve para instalar directo, no
-  para Play Store. El IPA va sin firmar: necesita AltStore/SideStore o
-  firma con Apple Developer.
+- El APK va firmado con la llave fija del repo (secretos
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+  y `ANDROID_KEY_PASSWORD`), así cada versión se instala encima de la
+  anterior. Sin esos secretos el CI firma con una llave debug.
 - Android 8.0 (API 26) o superior.
 
 ## Siguientes pasos (Fase 2)
