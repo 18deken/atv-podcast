@@ -6,7 +6,10 @@ plugins {
 
 android {
     namespace = "mx.atv.podcast"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android 14.x compila contra el SDK 37 y exige
+    // que la app también compile contra 37 (flutter.compileSdkVersion
+    // es 36 en Flutter 3.50); con 36 el build de APK falla en CI.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
