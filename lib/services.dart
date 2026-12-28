@@ -1,0 +1,370 @@
+/// Catálogo (iTunes + chart de Apple), parser RSS y OPML.
+library;
+
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+import 'package:xml/xml.dart';
+
+import 'models.dart';
+
+const _ua = {'User-Agent': 'ATVPodcast/1.0 (Android/iOS)'};
+
+class CatalogService {
+  CatalogService([http.Client? client]) : _client = client ?? http.Client();
+  final http.Client _client;
+
+  Future<List<Podcast>> search(String term, {int limit = 30}) async {
+    final uri = Uri.https('itunes.apple.com', '/search', {
+      'term': term,
+      'country': 'MX',
+      'media': 'podcast',
+      'entity': 'podcast',
+      'limit': '$limit',
+    });
+    final res = await _client.get(uri, headers: _ua);
+    if (res.statusCode != 200) {
+      throw Exception('La búsqueda falló (${res.statusCode})');
+    }
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    return [
+      for (final r in (data['results'] as List<dynamic>? ?? const []))
+        if ((r as Map<String, dynamic>)['feedUrl'] != null)
+          Podcast.fromItunes(r),
+    ];
+  }
+
+  /// Top programas en México (chart público de Apple).
+  Future<List<Podcast>> topMexico({int limit = 25}) async {
+    final uri = Uri.parse(
+      'https://rss.marketingtools.apple.com/api/v2/mx/podcasts/top/$limit/podcasts.json',
+    );
+    final res = await _client.get(uri, headers: _ua);
+    if (res.statusCode != 200) {
+      throw Exception('No se pudo cargar el top (${res.statusCode})');
+    }
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final results =
+        ((data['feed'] as Map<String, dynamic>?)?['results']
+            as List<dynamic>?) ??
+        const [];
+    return [
+      for (final r in results)
+        Podcast.fromChart((r as Map).cast<String, dynamic>()),
+    ];
+  }
+
+  /// Resuelve el feedUrl de un podcast del chart vía lookup de iTunes.
+  Future<Podcast> resolveFeed(Podcast podcast) async {
+    if (podcast.feedUrl.isNotEmpty || podcast.itunesId == null) return podcast;
+    final uri = Uri.https('itunes.apple.com', '/lookup', {
+      'id': '${podcast.itunesId}',
+      'country': 'MX',
+    });
+    final res = await _client.get(uri, headers: _ua);
+    if (res.statusCode != 200) throw Exception('No se encontró el programa');
+    final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+    final results = data['results'] as List<dynamic>? ?? const [];
+    if (results.isEmpty) throw Exception('No se encontró el programa');
+    final found = Podcast.fromItunes(
+      (results.first as Map).cast<String, dynamic>(),
+    );
+    return found.copyWith(
+      artworkUrl: found.artworkUrl.isNotEmpty
+          ? found.artworkUrl
+          : podcast.artworkUrl,
+      genre: found.genre.isNotEmpty ? found.genre : podcast.genre,
+    );
+  }
+
+  Future<String> fetchFeedXml(String feedUrl) async {
+    final res = await _client.get(Uri.parse(feedUrl), headers: _ua);
+    if (res.statusCode != 200) {
+      throw Exception('El feed respondió ${res.statusCode}');
+    }
+    return utf8.decode(res.bodyBytes, allowMalformed: true);
+  }
+}
+
+/// Resultado de parsear un feed RSS: datos del programa + episodios.
+class ParsedFeed {
+  const ParsedFeed(this.podcast, this.episodes);
+  final Podcast podcast;
+  final List<Episode> episodes;
+}
+
+String _text(XmlElement parent, String local) {
+  for (final e in parent.childElements) {
+    if (e.name.local == local) return e.innerText.trim();
+  }
+  return '';
+}
+
+String _attr(XmlElement parent, String local, String attr) {
+  for (final e in parent.childElements) {
+    if (e.name.local == local) {
+      final v = e.getAttribute(attr);
+      if (v != null && v.isNotEmpty) return v;
+    }
+  }
+  return '';
+}
+
+/// Quita etiquetas HTML y decodifica entidades comunes.
+String stripHtml(String input) {
+  var s = input
+      .replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n')
+      .replaceAll(RegExp(r'</p>', caseSensitive: false), '\n\n')
+      .replaceAll(RegExp(r'<[^>]*>'), '');
+  const entities = {
+    '&amp;': '&',
+    '&lt;': '<',
+    '&gt;': '>',
+    '&quot;': '"',
+    '&#39;': "'",
+    '&apos;': "'",
+    '&nbsp;': ' ',
+  };
+  entities.forEach((k, v) => s = s.replaceAll(k, v));
+  s = s.replaceAllMapped(
+    RegExp(r'&#(\d+);'),
+    (m) => String.fromCharCode(int.parse(m.group(1)!)),
+  );
+  return s.replaceAll(RegExp(r'\n{3,}'), '\n\n').trim();
+}
+
+/// Duración iTunes: segundos, mm:ss o hh:mm:ss.
+Duration? parseItunesDuration(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return null;
+  final parts = s.split(':');
+  try {
+    if (parts.length == 1) return Duration(seconds: double.parse(s).round());
+    var total = 0;
+    for (final p in parts) {
+      total = total * 60 + double.parse(p).round();
+    }
+    return Duration(seconds: total);
+  } catch (_) {
+    return null;
+  }
+}
+
+const _months = {
+  'jan': 1,
+  'feb': 2,
+  'mar': 3,
+  'apr': 4,
+  'may': 5,
+  'jun': 6,
+  'jul': 7,
+  'aug': 8,
+  'sep': 9,
+  'oct': 10,
+  'nov': 11,
+  'dec': 12,
+};
+
+/// Fecha RFC 822 de RSS ("Mon, 02 Jan 2026 10:00:00 GMT") o ISO 8601.
+DateTime? parseFeedDate(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty) return null;
+  final iso = DateTime.tryParse(s);
+  if (iso != null) return iso;
+  final m = RegExp(
+    r'(\d{1,2})\s+([A-Za-z]{3})[a-z]*\s+(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?',
+  ).firstMatch(s);
+  if (m == null) return null;
+  final month = _months[m.group(2)!.toLowerCase()];
+  if (month == null) return null;
+  return DateTime.utc(
+    int.parse(m.group(3)!),
+    month,
+    int.parse(m.group(1)!),
+    int.parse(m.group(4)!),
+    int.parse(m.group(5)!),
+    int.parse(m.group(6) ?? '0'),
+  ).toLocal();
+}
+
+ParsedFeed parseRssFeed(String xmlText, {required String feedUrl}) {
+  final doc = XmlDocument.parse(xmlText);
+  XmlElement? channel;
+  for (final e in doc.descendants.whereType<XmlElement>()) {
+    if (e.name.local == 'channel' || e.name.local == 'feed') {
+      channel = e;
+      break;
+    }
+  }
+  if (channel == null) throw const FormatException('No es un feed de podcast');
+
+  final title = _text(channel, 'title');
+  var artwork = _attr(channel, 'image', 'href');
+  if (artwork.isEmpty) {
+    for (final e in channel.childElements) {
+      if (e.name.local == 'image') artwork = _text(e, 'url');
+    }
+  }
+  final podcast = Podcast(
+    feedUrl: feedUrl,
+    title: title.isEmpty ? 'Sin título' : title,
+    author: _text(channel, 'author').isNotEmpty
+        ? _text(channel, 'author')
+        : _text(channel, 'managingEditor'),
+    artworkUrl: artwork,
+    description: stripHtml(
+      _text(channel, 'description').isNotEmpty
+          ? _text(channel, 'description')
+          : _text(channel, 'summary'),
+    ),
+  );
+
+  final episodes = <Episode>[];
+  for (final item in channel.childElements) {
+    if (item.name.local != 'item' && item.name.local != 'entry') continue;
+    var audioUrl = '';
+    for (final e in item.childElements) {
+      if (e.name.local == 'enclosure') {
+        audioUrl = e.getAttribute('url') ?? '';
+      }
+      if (e.name.local == 'link' && (e.getAttribute('rel') == 'enclosure')) {
+        audioUrl = e.getAttribute('href') ?? audioUrl;
+      }
+    }
+    if (audioUrl.isEmpty) continue;
+    final guid = _text(item, 'guid').isNotEmpty
+        ? _text(item, 'guid')
+        : _text(item, 'id');
+    final descRaw = _text(item, 'description').isNotEmpty
+        ? _text(item, 'description')
+        : (_text(item, 'summary').isNotEmpty
+              ? _text(item, 'summary')
+              : _text(item, 'encoded'));
+    episodes.add(
+      Episode(
+        id: guid.isNotEmpty ? guid : audioUrl,
+        feedUrl: feedUrl,
+        podcastTitle: podcast.title,
+        title: _text(item, 'title').isEmpty
+            ? 'Sin título'
+            : _text(item, 'title'),
+        audioUrl: audioUrl,
+        description: stripHtml(descRaw),
+        artworkUrl: _attr(item, 'image', 'href').isNotEmpty
+            ? _attr(item, 'image', 'href')
+            : artwork,
+        publishedAt: parseFeedDate(
+          _text(item, 'pubDate').isNotEmpty
+              ? _text(item, 'pubDate')
+              : _text(item, 'published'),
+        ),
+        duration: parseItunesDuration(_text(item, 'duration')),
+      ),
+    );
+  }
+  episodes.sort(
+    (a, b) => (b.publishedAt ?? DateTime(2000)).compareTo(
+      a.publishedAt ?? DateTime(2000),
+    ),
+  );
+  return ParsedFeed(podcast, episodes);
+}
+
+// ---------------------------------------------------------------- OPML
+
+/// Lee un OPML y devuelve las suscripciones (título + xmlUrl).
+List<Podcast> parseOpml(String text) {
+  final doc = XmlDocument.parse(text);
+  final out = <Podcast>[];
+  for (final e in doc.descendants.whereType<XmlElement>()) {
+    if (e.name.local != 'outline') continue;
+    final url = e.getAttribute('xmlUrl') ?? e.getAttribute('xmlurl') ?? '';
+    if (url.isEmpty) continue;
+    out.add(
+      Podcast(
+        feedUrl: url,
+        title: e.getAttribute('title') ?? e.getAttribute('text') ?? url,
+      ),
+    );
+  }
+  return out;
+}
+
+String buildOpml(List<Podcast> subscriptions) {
+  final builder = XmlNodeBuilder();
+  builder.processing('xml', 'version="1.0" encoding="UTF-8"');
+  builder.element(
+    'opml',
+    attributes: {'version': '1.0'},
+    nest: () {
+      builder.element(
+        'head',
+        nest: () {
+          builder.element('title', nest: 'Suscripciones de ATV Podcast');
+        },
+      );
+      builder.element(
+        'body',
+        nest: () {
+          for (final p in subscriptions) {
+            builder.element(
+              'outline',
+              attributes: {
+                'type': 'rss',
+                'text': p.title,
+                'title': p.title,
+                'xmlUrl': p.feedUrl,
+              },
+            );
+          }
+        },
+      );
+    },
+  );
+  return builder.buildDocument().toXmlString(pretty: true);
+}
+
+// ---------------------------------------------------------------- formato
+
+const _meses = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic',
+];
+
+String formatDate(DateTime? d) {
+  if (d == null) return '';
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(d.year, d.month, d.day);
+  final diff = today.difference(day).inDays;
+  if (diff == 0) return 'Hoy';
+  if (diff == 1) return 'Ayer';
+  if (diff > 1 && diff < 7) return 'Hace $diff días';
+  final base = '${d.day} ${_meses[d.month - 1]}';
+  return d.year == now.year ? base : '$base ${d.year}';
+}
+
+String formatDuration(Duration? d) {
+  if (d == null || d.inSeconds <= 0) return '';
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60);
+  if (h > 0) return m == 0 ? '$h h' : '$h h $m min';
+  return '${d.inMinutes} min';
+}
+
+String formatClock(Duration d) {
+  final h = d.inHours;
+  final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+  final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+  return h > 0 ? '$h:$m:$s' : '$m:$s';
+}
