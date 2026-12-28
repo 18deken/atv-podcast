@@ -34,8 +34,10 @@
             android:name="com.ryanheise.audioservice.AudioService"
             android:foregroundServiceType="mediaPlayback"
             android:exported="true">
+            <!-- Como pide audio_service: Android encuentra así el
+                 reproductor (controles multimedia y reanudar). -->
             <intent-filter>
-                <action android:name="android.media.session.MediaButtonReceiver" />
+                <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
         <receiver

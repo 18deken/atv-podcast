@@ -111,7 +111,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: bash tool/ci_notification_check.sh
+          script: bash tool/ci_notification_check.sh sin-keep
 
   release:
     name: Publicar Release con descargables

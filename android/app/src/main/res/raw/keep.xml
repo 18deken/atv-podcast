@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- audio_service busca el icono de la notificación por nombre; sin esto
-     la reducción de recursos del build release podría quitarlo. -->
+<!-- audio_service busca por nombre (getIdentifier) el icono de la
+     notificación y los de sus botones (play, pausa, -10 s, +30 s...). Los
+     nombres vienen de Dart, así que la reducción de recursos del build
+     release no los ve y los quitaba: la notificación del reproductor no
+     se podía armar. Esto los conserva. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_stat_atv" />
+    tools:keep="@drawable/ic_stat_atv,@drawable/audio_service_*" />
