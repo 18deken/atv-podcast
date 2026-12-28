@@ -6,7 +6,7 @@ propia **ATV PODCAST** (cuadro morado con barras blancas tipo ondas; logo
 oficial en `assets/branding/` e iconos generados en CI desde él).
 Hecha en Flutter.
 
-- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.4.0+5
+- Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.5.0+6
 - Repo: `18deken/atv-podcast`
 
 ## Qué hace
@@ -83,8 +83,10 @@ compila el IPA. Para volver a activarlo hay que recuperar el trabajo
   la app o refrescar.
 - El catálogo es el de Apple (búsqueda + top MX); algunos podcasts que no
   estén en Apple solo se pueden añadir por URL RSS u OPML.
-- El APK va firmado con la clave debug: sirve para instalar directo, no
-  para Play Store.
+- El APK va firmado con la llave fija del repo (secretos
+  `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`
+  y `ANDROID_KEY_PASSWORD`), así cada versión se instala encima de la
+  anterior. Sin esos secretos el CI firma con una llave debug.
 - Android 8.0 (API 26) o superior.
 
 ## Siguientes pasos (Fase 2)

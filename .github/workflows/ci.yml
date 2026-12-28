@@ -84,6 +84,16 @@ jobs:
       - name: Borrar la llave del runner
         if: always()
         run: rm -f android/app/release.jks
+      - name: Comprobar la firma del APK
+        env:
+          HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs build/app/outputs/flutter-apk/app-release.apk | tee /tmp/firma.txt
+          if [ "$HAS_KEY" = "true" ] && grep -q "CN=Android Debug" /tmp/firma.txt; then
+            echo "::error::El APK salió con la llave debug aunque hay llave fija"
+            exit 1
+          fi
       - name: Preparar APK descargable
         run: cp build/app/outputs/flutter-apk/app-release.apk ATVPodcast.apk
       - uses: actions/upload-artifact@v4
