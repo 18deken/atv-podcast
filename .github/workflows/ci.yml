@@ -15,7 +15,7 @@ on:
       tag:
         description: "Tag del Release (p. ej. v1.0.0)"
         required: true
-        default: "v1.2.0"
+        default: "v1.3.0"
 
 permissions:
   contents: write

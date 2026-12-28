@@ -8,7 +8,7 @@ import 'package:xml/xml.dart';
 
 import 'models.dart';
 
-const _ua = {'User-Agent': 'ATVPodcast/1.2 (Android/iOS)'};
+const _ua = {'User-Agent': 'ATVPodcast/1.3 (Android/iOS)'};
 
 class CatalogService {
   CatalogService([http.Client? client]) : _client = client ?? http.Client();

@@ -367,7 +367,7 @@ class PodcastStore extends ChangeNotifier {
       var ok = false;
       try {
         final req = http.Request('GET', Uri.parse(episode.audioUrl))
-          ..headers['User-Agent'] = 'ATVPodcast/1.2';
+          ..headers['User-Agent'] = 'ATVPodcast/1.3';
         final res = await client.send(req);
         if (res.statusCode != 200) {
           throw Exception('Descarga falló (${res.statusCode})');

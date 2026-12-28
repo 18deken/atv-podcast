@@ -35,6 +35,10 @@ Future<void> main() async {
     config: const AudioServiceConfig(
       androidNotificationChannelId: 'mx.atv.podcast.reproduccion',
       androidNotificationChannelName: 'Reproducción',
+      androidNotificationChannelDescription:
+          'Controles del episodio que está sonando',
+      // Icono pequeño monocromo (el adaptivo del launcher no sirve aquí).
+      androidNotificationIcon: 'drawable/ic_stat_atv',
       androidNotificationOngoing: true,
       androidStopForegroundOnPause: true,
     ),
@@ -187,49 +191,79 @@ class AtvPodcastApp extends StatelessWidget {
 // --------------------------------------------------------------- logo ATV
 
 /// Imágenes de la marca (ver tool/prepare_logo.py).
-const atvLogoDarkAsset = 'assets/branding/logo_dark.png';
-const atvLogoLightAsset = 'assets/branding/logo_light.png';
+const atvLogoAsset = 'assets/branding/logo.png';
 const atvMarkAsset = 'assets/branding/mark.png';
+const atvWordmarkDarkAsset = 'assets/branding/wordmark_dark.png';
+const atvWordmarkLightAsset = 'assets/branding/wordmark_light.png';
 
-/// Proporción ancho/alto del logo completo recortado.
-const _logoAspect = 1485 / 550;
+/// Morado de fondo del logo ATV PODCAST.
+const atvLogoPurple = Color(0xFF4D0172);
 
-/// Círculo morado con barras blancas (marca de ATV Podcast).
+/// Proporción ancho/alto del texto "ATV PODCAST".
+const _wordmarkAspect = 1007 / 122;
+
+/// Cuadro morado con las barras blancas (marca de ATV Podcast).
 class AtvLogoMark extends StatelessWidget {
-  const AtvLogoMark({super.key, this.size = 36});
+  const AtvLogoMark({super.key, this.size = 36, this.radius});
   final double size;
 
+  /// Radio de las esquinas; por defecto un 22 % del tamaño.
+  final double? radius;
+
   @override
-  Widget build(BuildContext context) => Image.asset(
-    atvMarkAsset,
-    width: size,
-    height: size,
-    fit: BoxFit.contain,
-    filterQuality: FilterQuality.medium,
-    semanticLabel: 'ATV Podcast',
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(radius ?? size * 0.22),
+    child: Image.asset(
+      atvMarkAsset,
+      width: size,
+      height: size,
+      fit: BoxFit.cover,
+      filterQuality: FilterQuality.medium,
+      semanticLabel: 'ATV Podcast',
+    ),
   );
 }
 
-/// Logo completo ATV PODCAST. En tema claro las letras ATV van en negro
-/// y en tema oscuro en blanco, como el logo original.
+/// Logo ATV PODCAST. Completo: el cuadro morado con barras y texto.
+/// Compacto (barras de título): el cuadro con barras y el texto al lado,
+/// en blanco para el tema oscuro y en morado para el claro.
 class AtvLogo extends StatelessWidget {
   const AtvLogo({super.key, this.scale = 1, this.compact = false});
   final double scale;
-
-  /// Versión pequeña para barras de título.
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
+    if (!compact) {
+      final size = 150 * scale;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.2),
+        child: Image.asset(
+          atvLogoAsset,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.medium,
+          semanticLabel: 'ATV Podcast',
+        ),
+      );
+    }
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final height = (compact ? 34 : 104) * scale;
-    return Image.asset(
-      dark ? atvLogoDarkAsset : atvLogoLightAsset,
-      height: height,
-      width: height * _logoAspect,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      semanticLabel: 'ATV Podcast',
+    final textHeight = 15 * scale;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AtvLogoMark(size: 28 * scale),
+        SizedBox(width: 8 * scale),
+        Image.asset(
+          dark ? atvWordmarkDarkAsset : atvWordmarkLightAsset,
+          height: textHeight,
+          width: textHeight * _wordmarkAspect,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.medium,
+          semanticLabel: 'ATV Podcast',
+        ),
+      ],
     );
   }
 }
@@ -273,15 +307,7 @@ class Artwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: Colors.black,
-        borderRadius: BorderRadius.circular(radius),
-      ),
-      child: Center(child: AtvLogoMark(size: size * 0.72)),
-    );
+    final placeholder = AtvLogoMark(size: size, radius: radius);
     if (url.isEmpty) return placeholder;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),

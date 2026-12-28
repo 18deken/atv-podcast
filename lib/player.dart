@@ -21,7 +21,15 @@ class PodcastPlayerHandler extends BaseAudioHandler with SeekHandler {
   AudioPlayer get _player {
     if (_playerInstance == null) {
       _playerInstance = AudioPlayer();
-      _playerInstance!.playbackEventStream.listen(_broadcast);
+      // Se escuchan los dos: playbackEventStream avisa de carga/posición,
+      // pero al darle play su evento llega antes de que `playing` cambie,
+      // así que la notificación nunca veía "reproduciendo" y Android no
+      // la mostraba. playingStream avisa ya con `playing` actualizado.
+      _playerInstance!.playbackEventStream.listen(
+        (_) => _broadcast(),
+        onError: (Object e) => debugPrint('Error del reproductor: $e'),
+      );
+      _playerInstance!.playingStream.listen((_) => _broadcast());
       _playerInstance!.processingStateStream.listen((state) {
         if (state == ProcessingState.completed) _onCompleted();
       });
@@ -172,7 +180,7 @@ class PodcastPlayerHandler extends BaseAudioHandler with SeekHandler {
     _tick();
   }
 
-  void _broadcast(PlaybackEvent event) {
+  void _broadcast() {
     playbackState.add(
       playbackState.value.copyWith(
         controls: [
