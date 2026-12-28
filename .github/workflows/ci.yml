@@ -63,9 +63,27 @@ jobs:
             cp /tmp/tmp_wrapper/android/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/
           fi
       - run: flutter pub get
-      # Release firmado con la clave debug (instalable directo; para
-      # Play Store haría falta una clave propia).
-      - run: flutter build apk --release
+      # Firma con la llave fija guardada en los secretos del repo; si aún
+      # no existen, se firma con la llave debug (cambia en cada compilación).
+      - name: Preparar llave de firma
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/release.jks
+            echo "Firmando con la llave fija del repo"
+          else
+            echo "::warning::Sin secreto ANDROID_KEYSTORE_BASE64: el APK se firma con una llave debug"
+          fi
+      - name: Compilar APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release
+      - name: Borrar la llave del runner
+        if: always()
+        run: rm -f android/app/release.jks
       - name: Preparar APK descargable
         run: cp build/app/outputs/flutter-apk/app-release.apk ATVPodcast.apk
       - uses: actions/upload-artifact@v4

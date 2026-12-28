@@ -53,3 +53,8 @@ android/app/src/main/res/mipmap-*/ic_launcher.png
 android/app/src/main/res/mipmap-*/ic_launcher_foreground.png
 ios/Runner/Assets.xcassets/AppIcon.appiconset/*.png
 ios/Runner/Assets.xcassets/LaunchImage.imageset/*.png
+
+# Llave de firma: nunca va en el repo (vive en los secretos de GitHub)
+*.jks
+*.keystore
+android/key.properties

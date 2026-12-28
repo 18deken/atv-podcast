@@ -32,11 +32,32 @@ android {
         versionName = flutter.versionName
     }
 
+    // Llave de firma fija: el CI la toma de los secretos de GitHub
+    // (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
+    // ANDROID_KEY_PASSWORD) y la deja en android/app/release.jks. Firmar
+    // siempre con la misma llave permite instalar cada versión encima de la
+    // anterior. Sin esos datos se firma con la llave debug, como antes.
+    val releaseKeystore = file("release.jks")
+    val hasReleaseKey = releaseKeystore.exists() &&
+        !System.getenv("ANDROID_KEYSTORE_PASSWORD").isNullOrEmpty()
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
