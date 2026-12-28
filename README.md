@@ -2,8 +2,8 @@
 
 App de podcasts para Android y iPhone/iPad, simple y sin cuentas, con una
 interfaz inspirada en las capturas de Google Podcasts para iOS y la marca
-propia **ATV PODCAST** (círculo morado con barras blancas tipo ondas sobre
-negro; logo oficial en `assets/branding/` e iconos generados en CI desde él).
+propia **ATV PODCAST** (cuadro morado con barras blancas tipo ondas; logo
+oficial en `assets/branding/` e iconos generados en CI desde él).
 Hecha en Flutter.
 
 - Nombre visible: **ATV Podcast** · ID: `mx.atv.podcast` · Versión 1.3.0+4
