@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <!-- Lo reemplaza `flutter build web --base-href`; el sitio va en la raíz. -->
+  <base href="/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="ATV Podcast: escucha tus podcasts favoritos, simple y sin cuentas.">
+  <meta name="theme-color" content="#8B00FF">
+
+  <!-- iOS: se puede añadir a la pantalla de inicio -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="ATV Podcast">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <link rel="icon" type="image/png" href="favicon.png"/>
+
+  <title>ATV Podcast</title>
+  <link rel="manifest" href="manifest.json">
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; }
+    @media (prefers-color-scheme: light) { html, body { background: #fff; } }
+    #cargando { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+    #cargando img { width: 96px; height: 96px; border-radius: 22px; }
+  </style>
+</head>
+<body>
+  <div id="cargando"><img src="icons/Icon-192.png" alt="ATV Podcast"></div>
+  <script>
+    // Quita el logo de carga en cuanto Flutter pinta su primera pantalla.
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('cargando');
+      if (el) el.remove();
+    });
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>
