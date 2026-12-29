@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'models.dart';
+import 'web/platform.dart';
 
 Map<String, dynamic> _asMap(Object? value) =>
     (value as Map).cast<String, dynamic>();
@@ -37,6 +38,14 @@ class PodcastStore extends ChangeNotifier {
 
   bool loaded = false;
   Directory? _base;
+
+  /// Clave de localStorage donde la versión web guarda lo mismo que el
+  /// teléfono guarda en atv_podcast.json.
+  static const webStorageKey = 'atv_podcast';
+
+  /// En el navegador no hay carpeta propia para guardar audios, así que
+  /// las descargas offline solo existen en la app del teléfono.
+  bool get supportsDownloads => !kIsWeb;
 
   /// Tema elegido: 'system' | 'light' | 'dark' (persistente).
   String themeMode = 'system';
@@ -71,13 +80,22 @@ class PodcastStore extends ChangeNotifier {
     return parts.isEmpty ? path : parts.last;
   }
 
+  /// Contenido guardado: en web viene de localStorage y en el teléfono
+  /// del archivo JSON. null = primera vez (no hay nada guardado).
+  Future<String?> _readSaved() async {
+    if (kIsWeb) return readSaved(webStorageKey);
+    final f = await _file();
+    if (!await f.exists()) return null;
+    return f.readAsString();
+  }
+
   Future<void> load() async {
     try {
-      final f = await _file();
-      if (!await f.exists()) {
+      final saved = await _readSaved();
+      if (saved == null) {
         welcomeSeen = false;
       } else {
-        final data = jsonDecode(await f.readAsString()) as Map<String, dynamic>;
+        final data = jsonDecode(saved) as Map<String, dynamic>;
         themeMode = data['themeMode'] as String? ?? 'system';
         welcomeSeen = data['welcomeSeen'] as bool? ?? true;
         subscriptions
@@ -131,9 +149,10 @@ class PodcastStore extends ChangeNotifier {
                 Episode.fromJson(_asMap(j)),
               ),
           ]);
-        // Descargas cuyo archivo ya no existe se descartan.
+        // Descargas cuyo archivo ya no existe se descartan (en web no
+        // hay descargas).
         downloads.removeWhere(
-          (id, name) => !File(_downloadPath(name)!).existsSync(),
+          (id, name) => kIsWeb || !File(_downloadPath(name)!).existsSync(),
         );
         downloadedEpisodes.removeWhere((id, _) => !downloads.containsKey(id));
       }
@@ -141,6 +160,12 @@ class PodcastStore extends ChangeNotifier {
       // Archivo corrupto: se aparta (para no pisarlo con datos vacíos)
       // y se empieza de cero sin tronar la app.
       debugPrint('No se pudo leer atv_podcast.json: $e');
+      if (kIsWeb) {
+        writeSaved('$webStorageKey.corrupto', readSaved(webStorageKey) ?? '');
+        loaded = true;
+        notifyListeners();
+        return;
+      }
       try {
         final f = await _file();
         if (await f.exists()) {
@@ -182,6 +207,10 @@ class PodcastStore extends ChangeNotifier {
         for (final e in downloadedEpisodes.values) e.toJson(),
       ],
     };
+    if (kIsWeb) {
+      writeSaved(webStorageKey, jsonEncode(data));
+      return;
+    }
     // Escritura atómica: primero a un temporal y luego se renombra
     // encima, así un cierre a medias nunca deja el JSON corrupto.
     final f = await _file();
@@ -350,6 +379,9 @@ class PodcastStore extends ChangeNotifier {
   }
 
   Future<void> download(Episode episode) async {
+    if (!supportsDownloads) {
+      throw UnsupportedError('Las descargas son solo para la app del teléfono');
+    }
     if (isDownloaded(episode.id) || downloadProgress.containsKey(episode.id)) {
       return;
     }

@@ -74,6 +74,17 @@ def main():
         scale = int(item.get("scale", "1x").replace("x", ""))
         MARK.resize((168 * scale, 168 * scale), Image.LANCZOS).save(
             launch / name)
+    # Web (voxa.atvapp.cc): favicon, iconos de la PWA y maskable (con
+    # margen para que Android pueda recortarlo en círculo).
+    web = ROOT / "web"
+    (web / "icons").mkdir(parents=True, exist_ok=True)
+    logo_icon(32, rounded=True).save(web / "favicon.png")
+    for px in (192, 512):
+        logo_icon(px, rounded=True).save(web / f"icons/Icon-{px}.png")
+        mask = Image.new("RGBA", (px, px), (139, 0, 255, 255))
+        inner = round(px * 0.8)
+        mask.alpha_composite(logo_icon(inner), ((px - inner) // 2,) * 2)
+        mask.save(web / f"icons/Icon-maskable-{px}.png")
     print("Iconos generados")
 
 

@@ -1,0 +1,54 @@
+name: Web (voxa.atvapp.cc)
+
+# Compila la versión web de Flutter y la publica en Cloudflare Workers
+# (https://voxa.atvapp.cc) en cada push a main. Mientras el PR de la web
+# no esté en main, también publica desde su rama (web-voxa). En los pull
+# requests solo compila, para ver que no se rompió nada.
+#
+# Necesita el secreto CLOUDFLARE_API_TOKEN (plantilla "Edit Cloudflare
+# Workers", limitada a la cuenta y a la zona atvapp.cc).
+
+on:
+  push:
+    branches: [main, web-voxa]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Compilar y publicar la web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generar iconos de la web
+        run: |
+          pip install --quiet pillow
+          python3 tool/generate_icons.py
+      - run: flutter pub get
+      - run: flutter build web --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ATVPodcast-web
+          path: build/web
+          retention-days: 7
+      - name: Publicar en Cloudflare
+        if: github.event_name != 'pull_request'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Falta el secreto CLOUDFLARE_API_TOKEN: la web se compiló pero no se publicó"
+            exit 1
+          fi
+          npx --yes wrangler@4 deploy

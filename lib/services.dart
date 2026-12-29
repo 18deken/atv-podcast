@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import 'models.dart';
+import 'web/proxy.dart';
 
 const _ua = {'User-Agent': 'ATVPodcast/1.5 (Android/iOS)'};
 
@@ -22,7 +23,10 @@ class CatalogService {
       'entity': 'podcast',
       'limit': '$limit',
     });
-    final res = await _client.get(uri, headers: _ua);
+    final res = await _client.get(
+      viaWebProxy(uri),
+      headers: requestHeaders(_ua),
+    );
     if (res.statusCode != 200) {
       throw Exception('La búsqueda falló (${res.statusCode})');
     }
@@ -39,7 +43,10 @@ class CatalogService {
     final uri = Uri.parse(
       'https://rss.marketingtools.apple.com/api/v2/mx/podcasts/top/$limit/podcasts.json',
     );
-    final res = await _client.get(uri, headers: _ua);
+    final res = await _client.get(
+      viaWebProxy(uri),
+      headers: requestHeaders(_ua),
+    );
     if (res.statusCode != 200) {
       throw Exception('No se pudo cargar el top (${res.statusCode})');
     }
@@ -61,7 +68,10 @@ class CatalogService {
       'id': '${podcast.itunesId}',
       'country': 'MX',
     });
-    final res = await _client.get(uri, headers: _ua);
+    final res = await _client.get(
+      viaWebProxy(uri),
+      headers: requestHeaders(_ua),
+    );
     if (res.statusCode != 200) throw Exception('No se encontró el programa');
     final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     final results = data['results'] as List<dynamic>? ?? const [];
@@ -78,7 +88,10 @@ class CatalogService {
   }
 
   Future<String> fetchFeedXml(String feedUrl) async {
-    final res = await _client.get(Uri.parse(feedUrl), headers: _ua);
+    final res = await _client.get(
+      viaWebProxy(Uri.parse(feedUrl)),
+      headers: requestHeaders(_ua),
+    );
     if (res.statusCode != 200) {
       throw Exception('El feed respondió ${res.statusCode}');
     }
