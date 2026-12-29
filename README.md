@@ -44,12 +44,16 @@ Hecha en Flutter.
 
 La misma app de Flutter corre en el navegador en **https://voxa.atvapp.cc**.
 
-- Se aloja en **Cloudflare Workers** (Worker `voxa`, ver `wrangler.jsonc`):
-  los archivos de `build/web` se sirven como static assets y el dominio
-  `voxa.atvapp.cc` se conecta solo al publicar (DNS y HTTPS incluidos).
-- `.github/workflows/web.yml` compila y publica en cada push a `main`.
-  Necesita el secreto `CLOUDFLARE_API_TOKEN` (plantilla *Edit Cloudflare
-  Workers*, cuenta y zona `atvapp.cc`).
+- Se aloja en **Cloudflare Workers** (Worker `voxa`, código en
+  `worker/index.js`) con el dominio `voxa.atvapp.cc` (DNS y HTTPS de
+  Cloudflare).
+- `.github/workflows/web.yml` compila la web en cada push a `main` y la
+  deja en la rama **`web-dist`**; el Worker lee la app de esa rama (con
+  caché de Cloudflare). No hace falta ningún token.
+- Opcional: con el secreto `CLOUDFLARE_API_TOKEN` (plantilla *Edit
+  Cloudflare Workers*, cuenta y zona `atvapp.cc`) el flujo también corre
+  `wrangler deploy` (`wrangler.jsonc`) y la app pasa a servirse como static
+  assets de Cloudflare.
 - **Feeds**: el navegador no puede leer la mayoría de los RSS ni las APIs
   de Apple (no mandan CORS), así que en web esas lecturas pasan por
   `/api/fetch` del mismo sitio (`worker/index.js`). Solo responde a la

@@ -1,12 +1,14 @@
 name: Web (voxa.atvapp.cc)
 
-# Compila la versión web de Flutter y la publica en Cloudflare Workers
-# (https://voxa.atvapp.cc) en cada push a main. Mientras el PR de la web
-# no esté en main, también publica desde su rama (web-voxa). En los pull
-# requests solo compila, para ver que no se rompió nada.
+# Compila la versión web de Flutter para https://voxa.atvapp.cc en cada
+# push a main (y, mientras el PR de la web no esté en main, desde su rama
+# web-voxa). En los pull requests solo compila.
 #
-# Necesita el secreto CLOUDFLARE_API_TOKEN (plantilla "Edit Cloudflare
-# Workers", limitada a la cuenta y a la zona atvapp.cc).
+# Publicar no necesita token: el Worker `voxa` de Cloudflare lee la app de
+# la rama `web-dist` de este repo, así que basta con actualizar esa rama.
+# Opcional: con el secreto CLOUDFLARE_API_TOKEN (plantilla "Edit Cloudflare
+# Workers", cuenta y zona atvapp.cc) también corre `wrangler deploy`, que
+# sirve la app como static assets de Cloudflare.
 
 on:
   push:
@@ -15,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: web-${{ github.ref }}
@@ -42,13 +44,26 @@ jobs:
           name: ATVPodcast-web
           path: build/web
           retention-days: 7
-      - name: Publicar en Cloudflare
+      - name: Publicar en la rama web-dist
+        if: github.event_name != 'pull_request'
+        run: |
+          # canvaskit lo baja el navegador de gstatic y los .map no hacen falta.
+          rm -rf /tmp/web-dist && cp -r build/web /tmp/web-dist
+          rm -rf /tmp/web-dist/canvaskit && find /tmp/web-dist -name '*.map' -delete
+          cd /tmp/web-dist
+          git init -q -b web-dist
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Web de ${GITHUB_SHA::7} (${GITHUB_REF_NAME})"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" web-dist
+      - name: Publicar en Cloudflare con wrangler (opcional)
         if: github.event_name != 'pull_request'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
-            echo "::error::Falta el secreto CLOUDFLARE_API_TOKEN: la web se compiló pero no se publicó"
-            exit 1
+            echo "Sin CLOUDFLARE_API_TOKEN: la web se publica por la rama web-dist"
+            exit 0
           fi
           npx --yes wrangler@4 deploy
