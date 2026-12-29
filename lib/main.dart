@@ -786,9 +786,13 @@ class WelcomeScreen extends StatelessWidget {
               const AtvLogo(scale: 1.05),
               const SizedBox(height: 36),
               Text(
-                'Descubre y escucha los podcasts del mundo. '
-                'Suscríbete gratis a tus programas favoritos y descarga '
-                'episodios para escucharlos sin conexión.',
+                kIsWeb
+                    ? 'Descubre y escucha los podcasts del mundo. '
+                          'Suscríbete gratis a tus programas favoritos y '
+                          'escúchalos desde el navegador.'
+                    : 'Descubre y escucha los podcasts del mundo. '
+                          'Suscríbete gratis a tus programas favoritos y descarga '
+                          'episodios para escucharlos sin conexión.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 15.5,

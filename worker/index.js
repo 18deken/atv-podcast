@@ -39,10 +39,11 @@ export default {
     if (url.pathname !== "/api/fetch") return json({ error: "No encontrado" }, 404);
     if (request.method !== "GET") return json({ error: "Método no permitido" }, 405);
 
-    // Solo la propia página: los navegadores mandan Sec-Fetch-Site.
+    // Solo la propia página (o alguien que abre la dirección a mano): los
+    // navegadores mandan Sec-Fetch-Site, y otra web siempre sale "cross-site".
     const site = request.headers.get("Sec-Fetch-Site");
     const origin = request.headers.get("Origin");
-    const sameSite = site === "same-origin" || (origin !== null && origin === url.origin);
+    const sameSite = site === "same-origin" || site === "none" || (origin !== null && origin === url.origin);
     if (!sameSite) return json({ error: "Solo para la app de ATV Podcast" }, 403);
 
     let target;
