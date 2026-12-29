@@ -3,16 +3,35 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:xml/xml.dart';
 
 import 'models.dart';
+import 'web/proxy.dart';
 
 const _ua = {'User-Agent': 'ATVPodcast/1.5 (Android/iOS)'};
 
 class CatalogService {
   CatalogService([http.Client? client]) : _client = client ?? http.Client();
   final http.Client _client;
+
+  /// GET con el desvío de la web: en el teléfono pide directo. En web,
+  /// con [directFirst] (APIs de Apple) prueba primero directo desde el
+  /// navegador, porque Apple limita las peticiones que llegan desde
+  /// Cloudflare; si el navegador no puede (CORS), usa /api/fetch.
+  Future<http.Response> _get(Uri uri, {bool directFirst = false}) async {
+    if (!kIsWeb) return _client.get(uri, headers: _ua);
+    if (directFirst) {
+      try {
+        final res = await _client.get(uri);
+        if (res.statusCode == 200) return res;
+      } catch (_) {
+        // Sin permiso CORS o sin red: se intenta por el Worker.
+      }
+    }
+    return _client.get(viaWebProxy(uri));
+  }
 
   Future<List<Podcast>> search(String term, {int limit = 30}) async {
     final uri = Uri.https('itunes.apple.com', '/search', {
@@ -22,7 +41,7 @@ class CatalogService {
       'entity': 'podcast',
       'limit': '$limit',
     });
-    final res = await _client.get(uri, headers: _ua);
+    final res = await _get(uri, directFirst: true);
     if (res.statusCode != 200) {
       throw Exception('La búsqueda falló (${res.statusCode})');
     }
@@ -39,7 +58,7 @@ class CatalogService {
     final uri = Uri.parse(
       'https://rss.marketingtools.apple.com/api/v2/mx/podcasts/top/$limit/podcasts.json',
     );
-    final res = await _client.get(uri, headers: _ua);
+    final res = await _get(uri, directFirst: true);
     if (res.statusCode != 200) {
       throw Exception('No se pudo cargar el top (${res.statusCode})');
     }
@@ -61,7 +80,7 @@ class CatalogService {
       'id': '${podcast.itunesId}',
       'country': 'MX',
     });
-    final res = await _client.get(uri, headers: _ua);
+    final res = await _get(uri, directFirst: true);
     if (res.statusCode != 200) throw Exception('No se encontró el programa');
     final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
     final results = data['results'] as List<dynamic>? ?? const [];
@@ -78,7 +97,7 @@ class CatalogService {
   }
 
   Future<String> fetchFeedXml(String feedUrl) async {
-    final res = await _client.get(Uri.parse(feedUrl), headers: _ua);
+    final res = await _get(Uri.parse(feedUrl));
     if (res.statusCode != 200) {
       throw Exception('El feed respondió ${res.statusCode}');
     }

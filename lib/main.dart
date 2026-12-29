@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -12,6 +14,7 @@ import 'models.dart';
 import 'player.dart';
 import 'services.dart';
 import 'store.dart';
+import 'web/platform.dart';
 
 late PodcastStore store;
 late PodcastPlayerHandler handler;
@@ -278,7 +281,7 @@ Future<void> playWithPermission(
   Episode episode,
   List<Episode> following,
 ) async {
-  if (Platform.isAndroid) {
+  if (!kIsWeb && Platform.isAndroid) {
     await Permission.notification.request();
   }
   try {
@@ -316,6 +319,9 @@ class Artwork extends StatelessWidget {
       borderRadius: BorderRadius.circular(radius),
       child: Image.network(
         url,
+        // En web muchas portadas no mandan permiso CORS: entonces se
+        // muestran como <img> del navegador en vez de fallar.
+        webHtmlElementStrategy: WebHtmlElementStrategy.fallback,
         width: size,
         height: size,
         fit: BoxFit.cover,
@@ -536,35 +542,36 @@ class EpisodeTile extends StatelessWidget {
                               }
                             },
                           ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            tooltip: downloaded
-                                ? 'Descargado (toca para borrar)'
-                                : 'Descargar',
-                            icon: downloading != null
-                                ? SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      value: downloading > 0
-                                          ? downloading
-                                          : null,
-                                      strokeWidth: 2.5,
+                          if (store.supportsDownloads)
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              tooltip: downloaded
+                                  ? 'Descargado (toca para borrar)'
+                                  : 'Descargar',
+                              icon: downloading != null
+                                  ? SizedBox(
+                                      width: 20,
+                                      height: 20,
+                                      child: CircularProgressIndicator(
+                                        value: downloading > 0
+                                            ? downloading
+                                            : null,
+                                        strokeWidth: 2.5,
+                                      ),
+                                    )
+                                  : Icon(
+                                      downloaded
+                                          ? Icons.download_done
+                                          : Icons.download_outlined,
+                                      size: 22,
+                                      color: downloaded
+                                          ? atvPurple
+                                          : theme.hintColor,
                                     ),
-                                  )
-                                : Icon(
-                                    downloaded
-                                        ? Icons.download_done
-                                        : Icons.download_outlined,
-                                    size: 22,
-                                    color: downloaded
-                                        ? atvPurple
-                                        : theme.hintColor,
-                                  ),
-                            onPressed: downloading != null
-                                ? null
-                                : () => toggleDownload(context, episode),
-                          ),
+                              onPressed: downloading != null
+                                  ? null
+                                  : () => toggleDownload(context, episode),
+                            ),
                           IconButton(
                             visualDensity: VisualDensity.compact,
                             tooltip: 'Más opciones',
@@ -696,15 +703,16 @@ void showEpisodeSheet(
                       icon: const Icon(Icons.playlist_add),
                       label: const Text('A la cola'),
                     ),
-                    TextButton.icon(
-                      onPressed: () => toggleDownload(context, episode),
-                      icon: Icon(
-                        downloaded
-                            ? Icons.download_done
-                            : Icons.download_outlined,
+                    if (store.supportsDownloads)
+                      TextButton.icon(
+                        onPressed: () => toggleDownload(context, episode),
+                        icon: Icon(
+                          downloaded
+                              ? Icons.download_done
+                              : Icons.download_outlined,
+                        ),
+                        label: Text(downloaded ? 'Descargado' : 'Descargar'),
                       ),
-                      label: Text(downloaded ? 'Descargado' : 'Descargar'),
-                    ),
                     TextButton.icon(
                       onPressed: () => store.toggleFavorite(episode),
                       icon: Icon(
@@ -778,9 +786,13 @@ class WelcomeScreen extends StatelessWidget {
               const AtvLogo(scale: 1.05),
               const SizedBox(height: 36),
               Text(
-                'Descubre y escucha los podcasts del mundo. '
-                'Suscríbete gratis a tus programas favoritos y descarga '
-                'episodios para escucharlos sin conexión.',
+                kIsWeb
+                    ? 'Descubre y escucha los podcasts del mundo. '
+                          'Suscríbete gratis a tus programas favoritos y '
+                          'escúchalos desde el navegador.'
+                    : 'Descubre y escucha los podcasts del mundo. '
+                          'Suscríbete gratis a tus programas favoritos y descarga '
+                          'episodios para escucharlos sin conexión.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 15.5,
@@ -1708,6 +1720,13 @@ class _ActividadTabState extends State<ActividadTab> {
   }
 
   Widget _downloadsList(BuildContext context) {
+    if (!store.supportsDownloads) {
+      return const _EmptyMessage(
+        'Las descargas sin conexión están en la app de Android.\n'
+        'En la web los episodios se escuchan en línea.',
+        icon: Icons.download_outlined,
+      );
+    }
     final downloads = store.downloadedEpisodes.values.toList();
     if (downloads.isEmpty) {
       return const _EmptyMessage(
@@ -1881,17 +1900,18 @@ class _HistoryRow extends StatelessWidget {
                 );
               },
             ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: store.isDownloaded(e.id) ? 'Descargado' : 'Descargar',
-              icon: Icon(
-                store.isDownloaded(e.id)
-                    ? Icons.download_done
-                    : Icons.download_outlined,
-                color: store.isDownloaded(e.id) ? atvPurple : theme.hintColor,
+            if (store.supportsDownloads)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: store.isDownloaded(e.id) ? 'Descargado' : 'Descargar',
+                icon: Icon(
+                  store.isDownloaded(e.id)
+                      ? Icons.download_done
+                      : Icons.download_outlined,
+                  color: store.isDownloaded(e.id) ? atvPurple : theme.hintColor,
+                ),
+                onPressed: () => toggleDownload(context, e),
               ),
-              onPressed: () => toggleDownload(context, e),
-            ),
           ],
         ),
       ),
@@ -1956,9 +1976,16 @@ Future<void> importOpml(BuildContext context) async {
   );
   if (files.isEmpty || !context.mounted) return;
   try {
-    final path = files.first.path;
-    if (path == null) throw Exception('sin ruta');
-    final text = await File(path).readAsString();
+    final String text;
+    if (kIsWeb) {
+      // En web no hay ruta de archivo: se lee el contenido directo.
+      final bytes = await files.first.readAsBytes();
+      text = utf8.decode(bytes, allowMalformed: true);
+    } else {
+      final path = files.first.path;
+      if (path == null) throw Exception('sin ruta');
+      text = await File(path).readAsString();
+    }
     final podcasts = parseOpml(text);
     var added = 0;
     for (final p in podcasts) {
@@ -1985,6 +2012,15 @@ Future<void> exportOpml(BuildContext context) async {
   if (store.subscriptions.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('No tienes suscripciones para exportar')),
+    );
+    return;
+  }
+  if (kIsWeb) {
+    // En el navegador se baja como archivo a la carpeta de descargas.
+    saveFileInBrowser(
+      Uint8List.fromList(utf8.encode(buildOpml(store.subscriptions))),
+      'atv-podcast-suscripciones.opml',
+      'text/x-opml',
     );
     return;
   }
@@ -2179,19 +2215,20 @@ class _PodcastScreenState extends State<PodcastScreen> {
                                                   ),
                                                 ),
                                           ),
-                                          IconButton(
-                                            tooltip: 'Descargar episodio más reciente',
-                                            icon: Icon(
-                                              Icons.download_outlined,
-                                              color: theme.hintColor,
+                                          if (store.supportsDownloads)
+                                            IconButton(
+                                              tooltip: 'Descargar episodio más reciente',
+                                              icon: Icon(
+                                                Icons.download_outlined,
+                                                color: theme.hintColor,
+                                              ),
+                                              onPressed: episodes.isEmpty
+                                                  ? null
+                                                  : () => toggleDownload(
+                                                      context,
+                                                      episodes.first,
+                                                    ),
                                             ),
-                                            onPressed: episodes.isEmpty
-                                                ? null
-                                                : () => toggleDownload(
-                                                    context,
-                                                    episodes.first,
-                                                  ),
-                                          ),
                                         ],
                                       ),
                                     ],
@@ -2473,20 +2510,21 @@ class PlayerScreen extends StatelessWidget {
                             ),
                           ),
                         ),
-                        IconButton(
-                          tooltip: store.isDownloaded(episode.id)
-                              ? 'Descargado'
-                              : 'Descargar',
-                          icon: Icon(
-                            store.isDownloaded(episode.id)
-                                ? Icons.download_done
-                                : Icons.download_outlined,
-                            color: store.isDownloaded(episode.id)
-                                ? atvPurple
-                                : null,
+                        if (store.supportsDownloads)
+                          IconButton(
+                            tooltip: store.isDownloaded(episode.id)
+                                ? 'Descargado'
+                                : 'Descargar',
+                            icon: Icon(
+                              store.isDownloaded(episode.id)
+                                  ? Icons.download_done
+                                  : Icons.download_outlined,
+                              color: store.isDownloaded(episode.id)
+                                  ? atvPurple
+                                  : null,
+                            ),
+                            onPressed: () => toggleDownload(context, episode),
                           ),
-                          onPressed: () => toggleDownload(context, episode),
-                        ),
                         IconButton(
                           tooltip: 'Notas del episodio',
                           icon: const Icon(Icons.notes_outlined),

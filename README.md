@@ -40,6 +40,38 @@ Hecha en Flutter.
   morado/magenta de la marca; selector Sistema / Claro / Oscuro en
   ajustes (avatar), persistente.
 
+## Versión web (voxa.atvapp.cc)
+
+La misma app de Flutter corre en el navegador en **https://voxa.atvapp.cc**.
+
+- Se aloja en **Cloudflare Workers** (Worker `voxa`, código en
+  `worker/index.js`) con el dominio `voxa.atvapp.cc` (DNS y HTTPS de
+  Cloudflare).
+- `.github/workflows/web.yml` compila la web en cada push a `main` y la
+  deja en la rama **`web-dist`**; el Worker lee la app de esa rama (con
+  caché de Cloudflare). No hace falta ningún token.
+- Opcional: con el secreto `CLOUDFLARE_API_TOKEN` (plantilla *Edit
+  Cloudflare Workers*, cuenta y zona `atvapp.cc`) el flujo también corre
+  `wrangler deploy` (`wrangler.jsonc`) y la app pasa a servirse como static
+  assets de Cloudflare.
+- **Feeds**: el navegador no puede leer la mayoría de los RSS ni las APIs
+  de Apple (no mandan CORS), así que en web esas lecturas pasan por
+  `/api/fetch` del mismo sitio (`worker/index.js`). Solo responde a la
+  propia página, nunca pasa audio y guarda en caché 10 minutos.
+- **Audio**: se reproduce directo desde el servidor del podcast; los
+  controles salen en el navegador y en la pantalla de bloqueo (Media
+  Session).
+- **Guardado**: suscripciones, progreso, cola, etc. quedan en el
+  navegador (`localStorage`), igual que el JSON del teléfono.
+- **Descargas offline**: solo en la app de Android; en web se ocultan.
+- OPML: importar abre el selector de archivos y exportar baja el archivo.
+
+```bash
+python3 tool/generate_icons.py   # también genera favicon e iconos web
+flutter build web --release
+npx wrangler dev                 # prueba local con el Worker
+```
+
 ## Cómo compilar
 
 Requisitos: Flutter (canal stable) y, para los iconos, Python con Pillow.

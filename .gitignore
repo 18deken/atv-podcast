@@ -58,3 +58,11 @@ ios/Runner/Assets.xcassets/LaunchImage.imageset/*.png
 *.jks
 *.keystore
 android/key.properties
+
+# Iconos de la web: los genera tool/generate_icons.py
+web/favicon.png
+web/icons/*.png
+
+# Wrangler (Cloudflare)
+.wrangler/
+node_modules/
